@@ -183,36 +183,59 @@ class SyncCloudwaysMonitorUrlsAction
                     continue;
                 }
 
-                $phpVersion = CloudwaysAppPhp::fromApp($app);
-                if ($phpVersion === null) {
-                    $server = $serversById[(string) $monitor->cloudways_server_id] ?? [];
-                    $read = $this->appPhpReader->read($server, $app, $accessToken);
+                $payloadVersion = CloudwaysAppPhp::fromApp($app);
+                if ($payloadVersion !== null) {
+                    $this->logPublimediaPhpSync($monitor, [
+                        'credentials_found' => null,
+                        'path' => null,
+                        'paths_tried' => [],
+                        'version' => $payloadVersion,
+                        'fallback' => 'payload app',
+                        'reason' => 'php_version presente nel payload GET /server',
+                        'saved' => $monitor->php_version,
+                    ]);
+                    $this->savePublimediaPhpVersion($monitor, $payloadVersion);
 
-                    if ($read->credentialsMissing()) {
-                        Log::warning('Versione PHP applicazione Cloudways non letta: credenziali SSH mancanti', [
-                            'monitor_id' => $monitor->id,
-                            'cloudways_server_id' => $monitor->cloudways_server_id,
-                            'cloudways_app_id' => $monitor->cloudways_app_id,
-                        ]);
-
-                        continue;
-                    }
-
-                    $phpVersion = $read->isFound() ? $read->version : null;
-                    if ($phpVersion === null) {
-                        $phpVersion = $this->publimediaServerPhpVersion(
-                            (string) $monitor->cloudways_server_id,
-                            $serverPhpVersions,
-                        );
-                    }
-                }
-
-                if ($phpVersion === null || $monitor->php_version === $phpVersion) {
                     continue;
                 }
 
-                $monitor->php_version = $phpVersion;
-                $monitor->save();
+                $server = $serversById[(string) $monitor->cloudways_server_id] ?? [];
+                $probe = $this->appPhpReader->probe($server, $app, $accessToken);
+
+                if ($probe->credentialsMissing()) {
+                    $this->logPublimediaPhpSync($monitor, [
+                        ...$probe->logContext(),
+                        'fallback' => 'php_version già salvato',
+                        'saved' => $monitor->php_version,
+                    ], warning: true);
+
+                    continue;
+                }
+
+                $phpVersion = $probe->isFound() ? $probe->version : null;
+                $fallback = null;
+                $reason = $probe->failureReason;
+
+                if ($phpVersion === null) {
+                    $phpVersion = $this->publimediaServerPhpVersion(
+                        (string) $monitor->cloudways_server_id,
+                        $serverPhpVersions,
+                    );
+                    $fallback = $phpVersion !== null ? 'default server' : null;
+                    if ($phpVersion === null) {
+                        $reason = trim(($reason ?? 'lettura file fallita').'; default server non letto');
+                    }
+                }
+
+                $this->logPublimediaPhpSync($monitor, [
+                    ...$probe->logContext(),
+                    'version' => $phpVersion,
+                    'fallback' => $fallback,
+                    'reason' => $reason,
+                    'saved' => $monitor->php_version,
+                ], warning: $fallback !== null || $phpVersion === null);
+
+                $this->savePublimediaPhpVersion($monitor, $phpVersion);
             }
         } finally {
             $this->appPhpReader->disconnect();
@@ -267,6 +290,38 @@ class SyncCloudwaysMonitorUrlsAction
         }
 
         return $serverPhpVersions[$serverId];
+    }
+
+    private function savePublimediaPhpVersion(Monitor $monitor, ?string $phpVersion): void
+    {
+        if ($phpVersion === null || $monitor->php_version === $phpVersion) {
+            return;
+        }
+
+        $monitor->php_version = $phpVersion;
+        $monitor->save();
+    }
+
+    /**
+     * @param  array<string, mixed>  $context
+     */
+    private function logPublimediaPhpSync(Monitor $monitor, array $context, bool $warning = false): void
+    {
+        $payload = [
+            'monitor' => $monitor->name,
+            'monitor_id' => $monitor->id,
+            'cloudways_server_id' => $monitor->cloudways_server_id,
+            'cloudways_app_id' => $monitor->cloudways_app_id,
+            ...$context,
+        ];
+
+        if ($warning) {
+            Log::warning('Versione PHP applicazione Cloudways', $payload);
+
+            return;
+        }
+
+        Log::info('Versione PHP applicazione Cloudways', $payload);
     }
 
     /**
