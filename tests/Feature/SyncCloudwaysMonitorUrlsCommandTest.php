@@ -9,6 +9,7 @@ use App\Models\StatusPage;
 use App\Services\Cloudways\CloudwaysSftpClient;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
+use Tests\Support\CloudwaysEnvSshFixtures;
 use Tests\Support\FakeCloudwaysSftpClient;
 use Tests\TestCase;
 
@@ -560,6 +561,52 @@ class SyncCloudwaysMonitorUrlsCommandTest extends TestCase
             return str_contains($request->url(), '/server/manage/settings');
         });
         $this->assertSame([], $this->sftp->connections);
+    }
+
+    public function test_reads_php_version_with_env_ssh_credentials_when_api_passwords_are_masked(): void
+    {
+        $publimedia = StatusPage::query()->create([
+            'name' => 'Publimedia',
+            'title' => 'Publimedia Status',
+            'slug' => 'publimedia',
+            'is_default' => false,
+        ]);
+
+        $monitor = Monitor::query()->create([
+            'name' => 'Sito Publimedia',
+            'url' => 'https://www.example.com',
+            'status' => MonitorStatus::Unknown,
+            'valid_status_codes' => [200],
+            'status_page_id' => $publimedia->id,
+            'cloudways_server_id' => '50482',
+            'cloudways_app_id' => '131933',
+            'php_version' => '8.3',
+        ]);
+
+        config([
+            'cloudways.ssh_credentials' => CloudwaysEnvSshFixtures::credentials(),
+        ]);
+
+        $this->sftp->links['/home/master/applications/sysuser1/.cw/bin/php'] = '/usr/bin/php8.4';
+
+        Http::fake(function ($request) {
+            if (str_contains($request->url(), '/app/creds')) {
+                return Http::response(['app_creds' => []]);
+            }
+
+            $payload = $this->publimediaServersPayload();
+            $payload['servers'][0]['master_password'] = '********';
+
+            return Http::response($payload);
+        });
+
+        $this->artisan('cloudways:sync-monitor-urls')
+            ->assertSuccessful();
+
+        $this->assertSame('8.4', $monitor->fresh()->php_version);
+        $this->assertSame(CloudwaysEnvSshFixtures::publimediaUser(), $this->sftp->connections[0]['username']);
+        $this->assertSame(CloudwaysEnvSshFixtures::publimediaSecret(), $this->sftp->connections[0]['password']);
+        $this->assertSame('11.62.111.11', $this->sftp->connections[0]['host']);
     }
 
     public function test_leaves_php_version_empty_when_get_server_omits_it_and_settings_fail(): void

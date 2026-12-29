@@ -14,7 +14,7 @@ class FakeCloudwaysSftpClient implements CloudwaysSftpClient
     /** @var array<string, string> */
     public array $files = [];
 
-    /** @var list<array{host: string, port: int, username: string}> */
+    /** @var list<array{host: string, port: int, username: string, password: string}> */
     public array $connections = [];
 
     /** @var list<array{op: string, path: string, username: string}> */
@@ -30,6 +30,7 @@ class FakeCloudwaysSftpClient implements CloudwaysSftpClient
             'host' => $host,
             'port' => $port,
             'username' => $username,
+            'password' => $password,
         ];
 
         if ($this->failLogin || $password === '') {

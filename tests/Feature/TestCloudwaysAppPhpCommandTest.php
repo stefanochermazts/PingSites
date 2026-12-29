@@ -10,6 +10,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Tests\Support\CloudwaysEnvSshFixtures;
 use Tests\Support\FakeCloudwaysSftpClient;
 use Tests\TestCase;
 
@@ -176,6 +177,59 @@ class TestCloudwaysAppPhpCommandTest extends TestCase
         $this->assertLogsDoNotContainSecrets();
     }
 
+    public function test_reads_php_with_env_ssh_credentials_when_api_passwords_are_masked(): void
+    {
+        $this->benpowerMonitor('8.2');
+
+        config([
+            'cloudways.ssh_credentials' => CloudwaysEnvSshFixtures::credentials(),
+        ]);
+
+        $this->sftp->links['/home/master/applications/sysuser1/.cw/bin/php'] = '/usr/bin/php8.4';
+
+        Http::fake(function ($request) {
+            if (str_contains($request->url(), '/app/creds')) {
+                return Http::response(['app_creds' => []]);
+            }
+
+            if (str_contains($request->url(), '/server/manage/settings')) {
+                return Http::response([
+                    'status' => true,
+                    'settings' => [
+                        'package_versions' => [
+                            'php' => '8.1',
+                        ],
+                    ],
+                ]);
+            }
+
+            $payload = $this->benpowerServersPayload();
+            $payload['servers'][0]['master_password'] = '********';
+            unset($payload['servers'][0]['apps'][0]['sys_password']);
+
+            return Http::response($payload);
+        });
+
+        $this->artisan('cloudways:test-app-php Benpower')
+            ->assertSuccessful()
+            ->expectsOutputToContain('Credenziali SSH: sì')
+            ->expectsOutputToContain('Versione file: 8.4')
+            ->doesntExpectOutputToContain(CloudwaysEnvSshFixtures::publimediaSecret())
+            ->doesntExpectOutputToContain(CloudwaysEnvSshFixtures::publimedia02Secret())
+            ->doesntExpectOutputToContain('********')
+            ->doesntExpectOutputToContain('test-token');
+
+        $this->assertSame(CloudwaysEnvSshFixtures::publimediaUser(), $this->sftp->connections[0]['username']);
+        $this->assertSame(CloudwaysEnvSshFixtures::publimediaSecret(), $this->sftp->connections[0]['password']);
+
+        $phpLog = $this->phpLog('Test PHP applicazione Cloudways');
+        $this->assertNotNull($phpLog);
+        $this->assertTrue($phpLog->context['credentials_found']);
+        $this->assertSame(CloudwaysEnvSshFixtures::publimediaUser(), $phpLog->context['ssh_user']);
+        $this->assertSame('env', $phpLog->context['ssh_user_kind']);
+        $this->assertLogsDoNotContainSecrets();
+    }
+
     public function test_sync_logs_php_fallback_without_secrets(): void
     {
         $this->benpowerMonitor(null);
@@ -292,6 +346,8 @@ class TestCloudwaysAppPhpCommandTest extends TestCase
         $this->assertIsString($encoded);
         $this->assertStringNotContainsString('master-secret', $encoded);
         $this->assertStringNotContainsString('app-secret', $encoded);
+        $this->assertStringNotContainsString(CloudwaysEnvSshFixtures::publimediaSecret(), $encoded);
+        $this->assertStringNotContainsString(CloudwaysEnvSshFixtures::publimedia02Secret(), $encoded);
         $this->assertStringNotContainsString('test-token', $encoded);
         $this->assertStringNotContainsString('********', $encoded);
     }
