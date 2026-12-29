@@ -29,4 +29,31 @@ class CloudwaysAppPhpTest extends TestCase
             'app_version' => '6.7.2',
         ]));
     }
+
+    public function test_official_get_server_app_payload_has_no_php_version(): void
+    {
+        $this->assertNull(CloudwaysAppPhp::fromApp([
+            'id' => '131933',
+            'label' => 'dsf',
+            'application' => 'wordpressmu',
+            'app_version' => '4.5.2',
+            'app_fqdn' => 'wordpressmu-1442-50482-131933.cloudwaysapps.com',
+            'cname' => '',
+            'aliases' => [],
+            'server_id' => '50482',
+        ]));
+    }
+
+    public function test_reads_php_from_official_server_settings_payload(): void
+    {
+        $this->assertSame('8.1', CloudwaysAppPhp::fromServerSettings([
+            'settings' => [
+                'package_versions' => [
+                    'php' => '8.1',
+                    'platform' => 'debian11',
+                    'mariadb' => '10.6',
+                ],
+            ],
+        ]));
+    }
 }

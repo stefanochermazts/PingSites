@@ -384,6 +384,151 @@ class SyncCloudwaysMonitorUrlsCommandTest extends TestCase
         Http::assertSentCount(1);
     }
 
+    public function test_saves_php_version_from_server_settings_when_get_server_app_omits_it(): void
+    {
+        $publimedia = StatusPage::query()->create([
+            'name' => 'Publimedia',
+            'title' => 'Publimedia Status',
+            'slug' => 'publimedia',
+            'is_default' => false,
+        ]);
+
+        $first = Monitor::query()->create([
+            'name' => 'Sito Publimedia',
+            'url' => 'https://www.example.com',
+            'status' => MonitorStatus::Unknown,
+            'valid_status_codes' => [200],
+            'status_page_id' => $publimedia->id,
+            'cloudways_server_id' => '50482',
+            'cloudways_app_id' => '131933',
+        ]);
+
+        $second = Monitor::query()->create([
+            'name' => 'Altro Sito Publimedia',
+            'url' => 'https://altro.example.com',
+            'status' => MonitorStatus::Unknown,
+            'valid_status_codes' => [200],
+            'status_page_id' => $publimedia->id,
+            'cloudways_server_id' => '50482',
+            'cloudways_app_id' => '131934',
+        ]);
+
+        Http::fake(function ($request) {
+            if (str_contains($request->url(), '/server/manage/settings')) {
+                return Http::response([
+                    'status' => true,
+                    'settings' => [
+                        'package_versions' => [
+                            'php' => '8.1',
+                            'platform' => 'debian11',
+                            'mariadb' => '10.6',
+                            'redis' => 'latest',
+                            'elasticsearch' => '7.17',
+                            'imunify360' => 'enable',
+                        ],
+                    ],
+                ]);
+            }
+
+            return Http::response([
+                'status' => true,
+                'servers' => [
+                    [
+                        'id' => '50482',
+                        'label' => 'Publimedia',
+                        'apps' => [
+                            [
+                                'id' => '131933',
+                                'label' => 'Sito Publimedia',
+                                'application' => 'wordpressmu',
+                                'app_version' => '4.5.2',
+                                'app_fqdn' => 'wordpressmu-1442-50482-131933.cloudwaysapps.com',
+                                'cname' => 'www.example.com',
+                                'aliases' => [],
+                                'server_id' => '50482',
+                            ],
+                            [
+                                'id' => '131934',
+                                'label' => 'Altro Sito Publimedia',
+                                'application' => 'wordpress',
+                                'app_version' => '6.7.2',
+                                'app_fqdn' => 'wordpress-50482-131934.cloudwaysapps.com',
+                                'cname' => 'altro.example.com',
+                                'aliases' => [],
+                                'server_id' => '50482',
+                            ],
+                        ],
+                    ],
+                ],
+            ]);
+        });
+
+        $this->artisan('cloudways:sync-monitor-urls')
+            ->assertSuccessful();
+
+        $this->assertSame('8.1', $first->fresh()->php_version);
+        $this->assertSame('8.1', $second->fresh()->php_version);
+
+        Http::assertSent(function ($request): bool {
+            return str_contains($request->url(), '/server/manage/settings')
+                && (string) $request['server_id'] === '50482';
+        });
+        Http::assertSentCount(2);
+    }
+
+    public function test_leaves_php_version_empty_when_get_server_omits_it_and_settings_fail(): void
+    {
+        $publimedia = StatusPage::query()->create([
+            'name' => 'Publimedia',
+            'title' => 'Publimedia Status',
+            'slug' => 'publimedia',
+            'is_default' => false,
+        ]);
+
+        $monitor = Monitor::query()->create([
+            'name' => 'Sito Publimedia',
+            'url' => 'https://www.example.com',
+            'status' => MonitorStatus::Unknown,
+            'valid_status_codes' => [200],
+            'status_page_id' => $publimedia->id,
+            'cloudways_server_id' => '50482',
+            'cloudways_app_id' => '131933',
+        ]);
+
+        Http::fake(function ($request) {
+            if (str_contains($request->url(), '/server/manage/settings')) {
+                return Http::response(['message' => 'Unauthorized'], 401);
+            }
+
+            return Http::response([
+                'status' => true,
+                'servers' => [
+                    [
+                        'id' => '50482',
+                        'label' => 'Publimedia',
+                        'apps' => [
+                            [
+                                'id' => '131933',
+                                'label' => 'Sito Publimedia',
+                                'application' => 'wordpress',
+                                'app_version' => '6.7.2',
+                                'app_fqdn' => 'wordpress-50482-131933.cloudwaysapps.com',
+                                'cname' => 'www.example.com',
+                                'aliases' => [],
+                                'server_id' => '50482',
+                            ],
+                        ],
+                    ],
+                ],
+            ]);
+        });
+
+        $this->artisan('cloudways:sync-monitor-urls')
+            ->assertSuccessful();
+
+        $this->assertNull($monitor->fresh()->php_version);
+    }
+
     public function test_imports_publimedia02_server_apps_onto_publimedia_page_without_touching_devisia(): void
     {
         $devisia = StatusPage::query()->where('is_default', true)->firstOrFail();

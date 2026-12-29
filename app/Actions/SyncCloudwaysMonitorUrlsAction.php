@@ -7,6 +7,7 @@ use App\Models\StatusPage;
 use App\Services\Cloudways\CloudwaysAppPhp;
 use App\Services\Cloudways\CloudwaysAppUrl;
 use App\Services\Cloudways\CloudwaysClient;
+use App\Services\Cloudways\CloudwaysException;
 use App\Support\SsrfGuard;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
@@ -167,6 +168,9 @@ class SyncCloudwaysMonitorUrlsAction
             ->whereNotNull('cloudways_app_id')
             ->get();
 
+        /** @var array<string, string|null> $serverPhpVersions */
+        $serverPhpVersions = [];
+
         foreach ($monitors as $monitor) {
             $app = $index[$monitor->cloudways_server_id.':'.$monitor->cloudways_app_id] ?? null;
             if (! is_array($app)) {
@@ -174,6 +178,13 @@ class SyncCloudwaysMonitorUrlsAction
             }
 
             $phpVersion = CloudwaysAppPhp::fromApp($app);
+            if ($phpVersion === null) {
+                $phpVersion = $this->publimediaServerPhpVersion(
+                    (string) $monitor->cloudways_server_id,
+                    $serverPhpVersions,
+                );
+            }
+
             if ($phpVersion === null || $monitor->php_version === $phpVersion) {
                 continue;
             }
@@ -181,6 +192,32 @@ class SyncCloudwaysMonitorUrlsAction
             $monitor->php_version = $phpVersion;
             $monitor->save();
         }
+    }
+
+    /**
+     * @param  array<string, string|null>  $serverPhpVersions
+     */
+    private function publimediaServerPhpVersion(string $serverId, array &$serverPhpVersions): ?string
+    {
+        if ($serverId === '') {
+            return null;
+        }
+
+        if (array_key_exists($serverId, $serverPhpVersions)) {
+            return $serverPhpVersions[$serverId];
+        }
+
+        try {
+            $serverPhpVersions[$serverId] = $this->client->serverPhpVersion($serverId);
+        } catch (CloudwaysException $exception) {
+            Log::warning('Versione PHP Cloudways non letta dalle impostazioni server', [
+                'cloudways_server_id' => $serverId,
+                'error' => $exception->getMessage(),
+            ]);
+            $serverPhpVersions[$serverId] = null;
+        }
+
+        return $serverPhpVersions[$serverId];
     }
 
     /**

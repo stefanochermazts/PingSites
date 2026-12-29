@@ -117,6 +117,17 @@ class CloudwaysClient
         return array_values($apps);
     }
 
+    /**
+     * Server default PHP version from GET /server/manage/settings.
+     */
+    public function serverPhpVersion(string $serverId, ?string $accessToken = null): ?string
+    {
+        $token = $this->resolveToken($accessToken);
+        $payload = $this->get('/server/manage/settings', $token, ['server_id' => $serverId]);
+
+        return CloudwaysAppPhp::fromServerSettings($payload);
+    }
+
     public function configuredToken(): ?string
     {
         try {
