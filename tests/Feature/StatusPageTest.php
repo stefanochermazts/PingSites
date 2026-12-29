@@ -377,6 +377,7 @@ class StatusPageTest extends TestCase
             ->assertDontSee('Infetto')
             ->assertDontSee('Tema')
             ->assertDontSee('Versione')
+            ->assertDontSee('PHP')
             ->assertDontSee('Tutti i temi');
     }
 
@@ -399,8 +400,10 @@ class StatusPageTest extends TestCase
             'valid_status_codes' => [200],
             'wordpress_theme' => 'Hello Elementor',
             'wordpress_theme_slug' => 'hello-elementor',
+            'wordpress_theme_version' => '3.1.1',
             'wordpress_theme_checked_at' => now(),
             'wordpress_version' => '6.7.2',
+            'php_version' => '8.2',
         ]);
 
         Cache::flush();
@@ -409,8 +412,10 @@ class StatusPageTest extends TestCase
             ->assertOk()
             ->assertSee('Tema')
             ->assertSee('Versione')
-            ->assertSee('Hello Elementor')
+            ->assertSee('PHP')
+            ->assertSee('Hello Elementor 3.1.1')
             ->assertSee('6.7.2')
+            ->assertSee('8.2')
             ->assertSee('Sito Cliente')
             ->assertSee('Tutti i temi')
             ->assertSee('Tutte le versioni');
@@ -422,9 +427,49 @@ class StatusPageTest extends TestCase
         $this->get(route('status.monitor', [$publimedia, $monitor]))
             ->assertOk()
             ->assertSee('Tema')
-            ->assertSee('Hello Elementor')
+            ->assertSee('Hello Elementor 3.1.1')
             ->assertSee('Versione')
-            ->assertSee('6.7.2');
+            ->assertSee('6.7.2')
+            ->assertSee('PHP')
+            ->assertSee('8.2');
+    }
+
+    public function test_other_status_pages_do_not_show_theme_or_php_versions(): void
+    {
+        $statusPage = $this->defaultStatusPage();
+
+        Monitor::query()->create([
+            'name' => 'Sito A',
+            'url' => 'https://example.com',
+            'status' => MonitorStatus::Online,
+            'published' => true,
+            'status_page_id' => $statusPage->id,
+            'public_name' => 'Sito A',
+            'valid_status_codes' => [200],
+            'wordpress_theme' => 'Total',
+            'wordpress_theme_slug' => 'Total',
+            'wordpress_theme_version' => '6.4.2',
+            'php_version' => '8.3',
+        ]);
+
+        Cache::flush();
+
+        $this->get(route('status.show', $statusPage))
+            ->assertOk()
+            ->assertSee('Sito A')
+            ->assertDontSee('Tema')
+            ->assertDontSee('PHP')
+            ->assertDontSee('Total 6.4.2')
+            ->assertDontSee('8.3');
+
+        $monitor = Monitor::query()->where('url', 'https://example.com')->firstOrFail();
+
+        $this->get(route('status.monitor', [$statusPage, $monitor]))
+            ->assertOk()
+            ->assertDontSee('Tema')
+            ->assertDontSee('PHP')
+            ->assertDontSee('Total 6.4.2')
+            ->assertDontSee('8.3');
     }
 
     public function test_publimedia_status_page_can_filter_by_theme_and_version(): void

@@ -29,6 +29,17 @@ class WordpressThemeParser
         return $name !== '' ? $name : null;
     }
 
+    public function versionFromStylesheet(string $css): ?string
+    {
+        if (preg_match('/^\s*Version:\s*(.+)$/mi', substr($css, 0, 8192), $matches) !== 1) {
+            return null;
+        }
+
+        $version = trim($matches[1]);
+
+        return $version !== '' ? $version : null;
+    }
+
     private function slugFromBodyClass(string $html): ?string
     {
         if (preg_match('/\bwp-theme-([a-zA-Z0-9._-]+)/', $html, $matches) !== 1) {

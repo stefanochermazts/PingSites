@@ -73,6 +73,9 @@
                             @if(!empty($shows_wordpress_version))
                                 <th>Versione</th>
                             @endif
+                            @if(!empty($shows_php_version))
+                                <th>PHP</th>
+                            @endif
                             @include('status.partials.sort-header', ['key' => 'controllo', 'hide' => 'sm', 'label' => 'Ultimo controllo'])
                             @include('status.partials.sort-header', ['key' => 'risposta', 'hide' => 'md', 'label' => 'Risposta'])
                             @include('status.partials.sort-header', ['key' => 'disponibilita', 'hide' => 'lg', 'label' => 'Disponibilità'])
@@ -143,7 +146,7 @@
                                 @endif
                                 @if(!empty($shows_wordpress_theme))
                                     <td>
-                                        @if(!empty($monitor['wordpress_theme']))
+                                        @if(!empty($monitor['wordpress_theme_label']))
                                             <a
                                                 href="{{ route('status.show', array_filter([
                                                     'statusPage' => $status_page['slug'],
@@ -158,7 +161,7 @@
                                                 @if(!empty($monitor['wordpress_theme_slug']))
                                                     title="{{ $monitor['wordpress_theme_slug'] }}"
                                                 @endif
-                                            >{{ $monitor['wordpress_theme'] }}</a>
+                                            >{{ $monitor['wordpress_theme_label'] }}</a>
                                         @else
                                             <span class="is-empty">—</span>
                                         @endif
@@ -179,6 +182,15 @@
                                                 ])) }}"
                                                 class="status-version"
                                             >{{ $monitor['wordpress_version'] }}</a>
+                                        @else
+                                            <span class="is-empty">—</span>
+                                        @endif
+                                    </td>
+                                @endif
+                                @if(!empty($shows_php_version))
+                                    <td>
+                                        @if(!empty($monitor['php_version']))
+                                            {{ $monitor['php_version'] }}
                                         @else
                                             <span class="is-empty">—</span>
                                         @endif
@@ -221,7 +233,7 @@
                             </tr>
                         @empty
                             <tr>
-                                <td colspan="{{ 6 + (!empty($shows_infection) ? 2 : 0) + (!empty($shows_wordpress_theme) ? 1 : 0) + (!empty($shows_wordpress_version) ? 1 : 0) }}" class="is-empty">
+                                <td colspan="{{ 6 + (!empty($shows_infection) ? 2 : 0) + (!empty($shows_wordpress_theme) ? 1 : 0) + (!empty($shows_wordpress_version) ? 1 : 0) + (!empty($shows_php_version) ? 1 : 0) }}" class="is-empty">
                                     {{ !empty($status_filter) || !empty($publication_filter) || !empty($theme_filter) || !empty($version_filter) ? 'Nessun servizio con questi filtri.' : 'Nessun servizio in questa pagina.' }}
                                 </td>
                             </tr>

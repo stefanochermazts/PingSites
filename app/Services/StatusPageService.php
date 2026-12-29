@@ -69,6 +69,7 @@ class StatusPageService
             'shows_infection' => $statusPage->showsInfectionStatus(),
             'shows_wordpress_theme' => $statusPage->showsWordpressTheme(),
             'shows_wordpress_version' => $statusPage->showsWordpressVersion(),
+            'shows_php_version' => $statusPage->showsPhpVersion(),
             'monitors' => $monitors->map(function (Monitor $monitor) use ($recentChecksByMonitor, $statusPage) {
                 $checks = $recentChecksByMonitor->get($monitor->id, collect());
                 $stats = $this->checkStats($checks);
@@ -91,7 +92,10 @@ class StatusPageService
                         : null,
                     'wordpress_theme' => $statusPage->showsWordpressTheme() ? $monitor->wordpress_theme : null,
                     'wordpress_theme_slug' => $statusPage->showsWordpressTheme() ? $monitor->wordpress_theme_slug : null,
+                    'wordpress_theme_version' => $statusPage->showsWordpressTheme() ? $monitor->wordpress_theme_version : null,
+                    'wordpress_theme_label' => $statusPage->showsWordpressTheme() ? $monitor->wordpressThemeLabel() : null,
                     'wordpress_version' => $statusPage->showsWordpressVersion() ? $monitor->wordpress_version : null,
+                    'php_version' => $statusPage->showsPhpVersion() ? $monitor->php_version : null,
                     'last_checked_at' => DisplayDate::isoFromModel($monitor, 'last_checked_at'),
                     'last_response_time_ms' => $monitor->last_response_time_ms,
                     'uptime_percent' => $stats['uptime_percent'],
@@ -152,10 +156,14 @@ class StatusPageService
                 'last_checked_at' => DisplayDate::isoFromModel($monitor, 'last_checked_at'),
                 'last_response_time_ms' => $monitor->last_response_time_ms,
                 'wordpress_theme' => $statusPage->showsWordpressTheme() ? $monitor->wordpress_theme : null,
+                'wordpress_theme_version' => $statusPage->showsWordpressTheme() ? $monitor->wordpress_theme_version : null,
+                'wordpress_theme_label' => $statusPage->showsWordpressTheme() ? $monitor->wordpressThemeLabel() : null,
                 'wordpress_version' => $statusPage->showsWordpressVersion() ? $monitor->wordpress_version : null,
+                'php_version' => $statusPage->showsPhpVersion() ? $monitor->php_version : null,
             ],
             'shows_wordpress_theme' => $statusPage->showsWordpressTheme(),
             'shows_wordpress_version' => $statusPage->showsWordpressVersion(),
+            'shows_php_version' => $statusPage->showsPhpVersion(),
             'stats' => $stats,
             'checks' => $checks->map(fn (Check $check) => $this->publicCheckPayload($check))->values()->all(),
             'chart' => [

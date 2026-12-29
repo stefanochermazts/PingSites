@@ -81,8 +81,8 @@
             @if(!empty($shows_wordpress_theme))
                 <div class="status-instrument">
                     <p class="status-instrument__label">Tema</p>
-                    <p @class(['status-instrument__value', 'status-muted' => empty($monitor['wordpress_theme'])])>
-                        {{ $monitor['wordpress_theme'] ?: '—' }}
+                    <p @class(['status-instrument__value', 'status-muted' => empty($monitor['wordpress_theme_label'])])>
+                        {{ $monitor['wordpress_theme_label'] ?: '—' }}
                     </p>
                 </div>
             @endif
@@ -91,6 +91,14 @@
                     <p class="status-instrument__label">Versione</p>
                     <p @class(['status-instrument__value', 'status-muted' => empty($monitor['wordpress_version'])])>
                         {{ $monitor['wordpress_version'] ?: '—' }}
+                    </p>
+                </div>
+            @endif
+            @if(!empty($shows_php_version))
+                <div class="status-instrument">
+                    <p class="status-instrument__label">PHP</p>
+                    <p @class(['status-instrument__value', 'status-muted' => empty($monitor['php_version'])])>
+                        {{ $monitor['php_version'] ?: '—' }}
                     </p>
                 </div>
             @endif

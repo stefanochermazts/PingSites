@@ -77,6 +77,11 @@ class StatusPage extends Model
         return $this->showsWordpressTheme();
     }
 
+    public function showsPhpVersion(): bool
+    {
+        return $this->slug === self::PUBLIMEDIA_SLUG;
+    }
+
     /**
      * @return array<int, string>
      */

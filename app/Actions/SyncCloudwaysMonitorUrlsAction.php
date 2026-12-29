@@ -4,6 +4,7 @@ namespace App\Actions;
 
 use App\Models\Monitor;
 use App\Models\StatusPage;
+use App\Services\Cloudways\CloudwaysAppPhp;
 use App\Services\Cloudways\CloudwaysAppUrl;
 use App\Services\Cloudways\CloudwaysClient;
 use App\Support\SsrfGuard;
@@ -136,7 +137,44 @@ class SyncCloudwaysMonitorUrlsAction
         $result['linked'] += $imported['linked'];
         $result['failed'] += $imported['failed'];
 
+        $this->syncPublimediaPhpVersions($index);
+
         return $result;
+    }
+
+    /**
+     * @param  array<string, array<string, mixed>>  $index
+     */
+    private function syncPublimediaPhpVersions(array $index): void
+    {
+        $statusPage = StatusPage::query()
+            ->where('slug', StatusPage::PUBLIMEDIA_SLUG)
+            ->first();
+
+        if ($statusPage === null) {
+            return;
+        }
+
+        $monitors = Monitor::query()
+            ->where('status_page_id', $statusPage->id)
+            ->whereNotNull('cloudways_server_id')
+            ->whereNotNull('cloudways_app_id')
+            ->get();
+
+        foreach ($monitors as $monitor) {
+            $app = $index[$monitor->cloudways_server_id.':'.$monitor->cloudways_app_id] ?? null;
+            if (! is_array($app)) {
+                continue;
+            }
+
+            $phpVersion = CloudwaysAppPhp::fromApp($app);
+            if ($phpVersion === null || $monitor->php_version === $phpVersion) {
+                continue;
+            }
+
+            $monitor->php_version = $phpVersion;
+            $monitor->save();
+        }
     }
 
     /**

@@ -52,6 +52,8 @@ class Monitor extends Model
         'infection_detected_at',
         'wordpress_theme',
         'wordpress_theme_slug',
+        'wordpress_theme_version',
+        'php_version',
         'wordpress_version',
         'wordpress_theme_checked_at',
     ];
@@ -114,6 +116,19 @@ class Monitor extends Model
     public function displayPublicName(): string
     {
         return $this->public_name ?: $this->name;
+    }
+
+    public function wordpressThemeLabel(): ?string
+    {
+        if (! filled($this->wordpress_theme)) {
+            return null;
+        }
+
+        if (filled($this->wordpress_theme_version)) {
+            return $this->wordpress_theme.' '.$this->wordpress_theme_version;
+        }
+
+        return $this->wordpress_theme;
     }
 
     public function isInfected(): ?bool

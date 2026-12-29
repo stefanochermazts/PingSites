@@ -320,6 +320,69 @@ class SyncCloudwaysMonitorUrlsCommandTest extends TestCase
         ]);
     }
 
+    public function test_saves_php_version_only_on_publimedia_monitors(): void
+    {
+        $publimedia = StatusPage::query()->create([
+            'name' => 'Publimedia',
+            'title' => 'Publimedia Status',
+            'slug' => 'publimedia',
+            'is_default' => false,
+        ]);
+        $default = StatusPage::query()->where('is_default', true)->firstOrFail();
+
+        $publimediaMonitor = Monitor::query()->create([
+            'name' => 'Sito Publimedia',
+            'url' => 'https://www.example.com',
+            'status' => MonitorStatus::Unknown,
+            'valid_status_codes' => [200],
+            'status_page_id' => $publimedia->id,
+            'cloudways_server_id' => '100',
+            'cloudways_app_id' => '200',
+        ]);
+
+        $devisiaMonitor = Monitor::query()->create([
+            'name' => 'Sito Devisia',
+            'url' => 'https://devisia.example.com',
+            'status' => MonitorStatus::Unknown,
+            'valid_status_codes' => [200],
+            'status_page_id' => $default->id,
+            'cloudways_server_id' => '100',
+            'cloudways_app_id' => '201',
+        ]);
+
+        Http::fake([
+            'https://api.cloudways.com/api/v2/server' => Http::response([
+                'servers' => [
+                    [
+                        'id' => '100',
+                        'label' => 'Publimedia01',
+                        'apps' => [
+                            [
+                                'id' => '200',
+                                'label' => 'Sito Publimedia',
+                                'cname' => 'www.example.com',
+                                'php_version' => '8.2',
+                            ],
+                            [
+                                'id' => '201',
+                                'label' => 'Sito Devisia',
+                                'cname' => 'devisia.example.com',
+                                'php_version' => '8.3',
+                            ],
+                        ],
+                    ],
+                ],
+            ]),
+        ]);
+
+        $this->artisan('cloudways:sync-monitor-urls')
+            ->assertSuccessful();
+
+        $this->assertSame('8.2', $publimediaMonitor->fresh()->php_version);
+        $this->assertNull($devisiaMonitor->fresh()->php_version);
+        Http::assertSentCount(1);
+    }
+
     public function test_imports_publimedia02_server_apps_onto_publimedia_page_without_touching_devisia(): void
     {
         $devisia = StatusPage::query()->where('is_default', true)->firstOrFail();
