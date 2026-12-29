@@ -29,6 +29,17 @@ class CloudwaysAppPhpSshReader
      */
     public function read(array $server, array $app, ?string $accessToken = null): CloudwaysAppPhpRead
     {
+        return $this->probe($server, $app, $accessToken)->toRead();
+    }
+
+    /**
+     * Same lookup as read(), with the paths and failure reason needed for logs.
+     *
+     * @param  array<string, mixed>  $server
+     * @param  array<string, mixed>  $app
+     */
+    public function probe(array $server, array $app, ?string $accessToken = null): CloudwaysAppPhpProbe
+    {
         $host = $this->host($server);
         $sysUser = $this->sysUser($app);
         $masterUser = CloudwaysAppPhp::usableSecret($server['master_user'] ?? null);
@@ -47,25 +58,69 @@ class CloudwaysAppPhpSshReader
         }
 
         $canUseApp = $sysUser !== null && $sysPassword !== null;
+        $credentialsFound = $canUseMaster || $canUseApp;
 
         if ($host === '' || $sysUser === null) {
-            return ($canUseMaster || $canUseApp)
-                ? CloudwaysAppPhpRead::failed()
-                : CloudwaysAppPhpRead::missingCredentials();
+            return $this->incompleteProbe(
+                $credentialsFound,
+                $host !== '' ? $host : null,
+                $sysUser,
+                $host === '' ? 'host SSH mancante' : 'sys_user mancante',
+            );
         }
 
         if (! $canUseMaster && ! $canUseApp) {
-            return CloudwaysAppPhpRead::missingCredentials();
+            return new CloudwaysAppPhpProbe(
+                status: CloudwaysAppPhpRead::MISSING_CREDENTIALS,
+                credentialsFound: false,
+                sshUsername: null,
+                sshUserKind: null,
+                connected: false,
+                host: $host,
+                sysUser: $sysUser,
+                attempts: [],
+                version: null,
+                path: null,
+                failureReason: 'credenziali SSH mancanti',
+            );
         }
 
+        $attempts = [];
+        $connected = false;
+        $sshUsername = null;
+        $sshUserKind = null;
+        $failureReason = null;
+
         if ($canUseMaster) {
-            $version = $this->readFromSession($host, $masterUser, $masterPassword, $sysUser, $app);
-            if ($version !== null) {
-                return CloudwaysAppPhpRead::found($version);
+            $sessionRead = $this->probeSession($host, $masterUser, $masterPassword, $sysUser, $app);
+            $attempts = $sessionRead['attempts'];
+            $connected = $sessionRead['connected'];
+            $sshUsername = $masterUser;
+            $sshUserKind = 'master';
+
+            if ($sessionRead['version'] !== null) {
+                return $this->foundProbe(
+                    $host,
+                    $sysUser,
+                    $masterUser,
+                    'master',
+                    $sessionRead,
+                );
             }
 
-            if (isset($this->sessions[$host.'|'.$masterUser])) {
-                return CloudwaysAppPhpRead::failed();
+            $failureReason = $sessionRead['failureReason'];
+
+            if ($sessionRead['connected']) {
+                return $this->failedProbe(
+                    true,
+                    $host,
+                    $sysUser,
+                    $masterUser,
+                    'master',
+                    true,
+                    $attempts,
+                    $failureReason ?? 'file PHP applicazione non trovati',
+                );
             }
         }
 
@@ -75,16 +130,40 @@ class CloudwaysAppPhpSshReader
                 $sysPassword = $fetched['sys_password'] ?? null;
             }
             $canUseApp = $sysUser !== null && $sysPassword !== null;
+            $credentialsFound = $canUseMaster || $canUseApp;
         }
 
         if ($canUseApp) {
-            $version = $this->readFromSession($host, $sysUser, $sysPassword, $sysUser, $app);
-            if ($version !== null) {
-                return CloudwaysAppPhpRead::found($version);
+            $sessionRead = $this->probeSession($host, $sysUser, $sysPassword, $sysUser, $app);
+            $attempts = array_merge($attempts, $sessionRead['attempts']);
+            $connected = $connected || $sessionRead['connected'];
+            $sshUsername = $sysUser;
+            $sshUserKind = 'app';
+
+            if ($sessionRead['version'] !== null) {
+                return $this->foundProbe(
+                    $host,
+                    $sysUser,
+                    $sysUser,
+                    'app',
+                    $sessionRead,
+                    $attempts,
+                );
             }
+
+            $failureReason = $sessionRead['failureReason'] ?? $failureReason;
         }
 
-        return CloudwaysAppPhpRead::failed();
+        return $this->failedProbe(
+            $credentialsFound,
+            $host,
+            $sysUser,
+            $sshUsername,
+            $sshUserKind,
+            $connected,
+            $attempts,
+            $failureReason ?? 'lettura PHP applicazione non riuscita',
+        );
     }
 
     public function disconnect(): void
@@ -102,14 +181,15 @@ class CloudwaysAppPhpSshReader
 
     /**
      * @param  array<string, mixed>  $app
+     * @return array{connected: bool, attempts: list<array{path: string, source: string, version: string|null}>, version: string|null, path: string|null, failureReason: string|null}
      */
-    private function readFromSession(
+    private function probeSession(
         string $host,
         string $username,
         string $password,
         string $sysUser,
         array $app,
-    ): ?string {
+    ): array {
         try {
             $session = $this->session($host, $username, $password);
         } catch (Throwable $exception) {
@@ -119,26 +199,62 @@ class CloudwaysAppPhpSshReader
                 'error' => $exception->getMessage(),
             ]);
 
-            return null;
+            return [
+                'connected' => false,
+                'attempts' => [],
+                'version' => null,
+                'path' => null,
+                'failureReason' => 'connessione SFTP non riuscita',
+            ];
         }
+
+        $attempts = [];
 
         foreach ($this->phpSymlinkPaths($sysUser) as $path) {
             $target = $session->readlink($path);
             $version = is_string($target) ? CloudwaysAppPhp::fromBinaryPath($target) : null;
+            $attempts[] = [
+                'path' => $path,
+                'source' => '.cw/bin/php',
+                'version' => $version,
+            ];
             if ($version !== null) {
-                return $version;
+                return [
+                    'connected' => true,
+                    'attempts' => $attempts,
+                    'version' => $version,
+                    'path' => $path,
+                    'failureReason' => null,
+                ];
             }
         }
 
         foreach ($this->phpVersionFilePaths($sysUser, $app) as $path) {
             $contents = $session->read($path);
             $version = is_string($contents) ? CloudwaysAppPhp::fromPhpVersionFile($contents) : null;
+            $attempts[] = [
+                'path' => $path,
+                'source' => '.php_version',
+                'version' => $version,
+            ];
             if ($version !== null) {
-                return $version;
+                return [
+                    'connected' => true,
+                    'attempts' => $attempts,
+                    'version' => $version,
+                    'path' => $path,
+                    'failureReason' => null,
+                ];
             }
         }
 
-        return null;
+        return [
+            'connected' => true,
+            'attempts' => $attempts,
+            'version' => null,
+            'path' => null,
+            'failureReason' => 'file PHP applicazione non trovati',
+        ];
     }
 
     private function session(string $host, string $username, string $password): CloudwaysSftpSession
@@ -262,5 +378,94 @@ class CloudwaysAppPhpSshReader
         }
 
         return $this->appCredentials[$cacheKey];
+    }
+
+    private function incompleteProbe(
+        bool $credentialsFound,
+        ?string $host,
+        ?string $sysUser,
+        string $reason,
+    ): CloudwaysAppPhpProbe {
+        if (! $credentialsFound) {
+            return new CloudwaysAppPhpProbe(
+                status: CloudwaysAppPhpRead::MISSING_CREDENTIALS,
+                credentialsFound: false,
+                sshUsername: null,
+                sshUserKind: null,
+                connected: false,
+                host: $host,
+                sysUser: $sysUser,
+                attempts: [],
+                version: null,
+                path: null,
+                failureReason: 'credenziali SSH mancanti',
+            );
+        }
+
+        return $this->failedProbe(
+            true,
+            $host,
+            $sysUser,
+            null,
+            null,
+            false,
+            [],
+            $reason,
+        );
+    }
+
+    /**
+     * @param  array{connected: bool, attempts: list<array{path: string, source: string, version: string|null}>, version: string|null, path: string|null, failureReason: string|null}  $sessionRead
+     * @param  list<array{path: string, source: string, version: string|null}>|null  $attempts
+     */
+    private function foundProbe(
+        string $host,
+        string $sysUser,
+        string $sshUsername,
+        string $sshUserKind,
+        array $sessionRead,
+        ?array $attempts = null,
+    ): CloudwaysAppPhpProbe {
+        return new CloudwaysAppPhpProbe(
+            status: CloudwaysAppPhpRead::FOUND,
+            credentialsFound: true,
+            sshUsername: $sshUsername,
+            sshUserKind: $sshUserKind,
+            connected: true,
+            host: $host,
+            sysUser: $sysUser,
+            attempts: $attempts ?? $sessionRead['attempts'],
+            version: $sessionRead['version'],
+            path: $sessionRead['path'],
+            failureReason: null,
+        );
+    }
+
+    /**
+     * @param  list<array{path: string, source: string, version: string|null}>  $attempts
+     */
+    private function failedProbe(
+        bool $credentialsFound,
+        ?string $host,
+        ?string $sysUser,
+        ?string $sshUsername,
+        ?string $sshUserKind,
+        bool $connected,
+        array $attempts,
+        string $reason,
+    ): CloudwaysAppPhpProbe {
+        return new CloudwaysAppPhpProbe(
+            status: CloudwaysAppPhpRead::FAILED,
+            credentialsFound: $credentialsFound,
+            sshUsername: $sshUsername,
+            sshUserKind: $sshUserKind,
+            connected: $connected,
+            host: $host,
+            sysUser: $sysUser,
+            attempts: $attempts,
+            version: null,
+            path: null,
+            failureReason: $reason,
+        );
     }
 }
