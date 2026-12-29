@@ -383,6 +383,108 @@ class SyncCloudwaysMonitorUrlsCommandTest extends TestCase
         Http::assertSentCount(1);
     }
 
+    public function test_imports_publimedia02_server_apps_onto_publimedia_page_without_touching_devisia(): void
+    {
+        $devisia = StatusPage::query()->where('is_default', true)->firstOrFail();
+        $publimedia = StatusPage::query()->create([
+            'name' => 'Publimedia',
+            'title' => 'Publimedia Status',
+            'slug' => 'publimedia',
+            'is_default' => false,
+        ]);
+
+        $devisiaMonitor = Monitor::query()->create([
+            'name' => 'Sito Devisia',
+            'url' => 'https://devisia.example.com',
+            'status' => MonitorStatus::Online,
+            'valid_status_codes' => [200],
+            'status_page_id' => $devisia->id,
+            'published' => true,
+            'cloudways_server_id' => '50',
+            'cloudways_app_id' => '90',
+        ]);
+
+        Http::fake([
+            'https://api.cloudways.com/api/v2/server' => Http::response([
+                'servers' => [
+                    [
+                        'id' => '50',
+                        'label' => 'Devisia',
+                        'apps' => [
+                            [
+                                'id' => '90',
+                                'label' => 'Sito Devisia',
+                                'cname' => 'devisia.example.com',
+                            ],
+                        ],
+                    ],
+                    [
+                        'id' => '200',
+                        'label' => 'publimedia02',
+                        'apps' => [
+                            [
+                                'id' => '301',
+                                'label' => 'Sito Publimedia02',
+                                'cname' => 'nuovo.publimedia.example',
+                            ],
+                            [
+                                'id' => '302',
+                                'label' => 'Staging Publimedia02',
+                                'app_fqdn' => 'wordpress-302-200.cloudwaysapps.com',
+                            ],
+                        ],
+                    ],
+                    [
+                        'id' => '999',
+                        'label' => 'Altro Server',
+                        'apps' => [
+                            [
+                                'id' => '1',
+                                'label' => 'Altro App',
+                                'cname' => 'other.example.com',
+                            ],
+                        ],
+                    ],
+                ],
+            ]),
+        ]);
+
+        $this->artisan('cloudways:sync-monitor-urls')
+            ->assertSuccessful()
+            ->expectsOutputToContain('creati: 2');
+
+        $this->assertDatabaseHas('monitors', [
+            'name' => 'Sito Publimedia02',
+            'url' => 'https://nuovo.publimedia.example',
+            'cloudways_server_id' => '200',
+            'cloudways_app_id' => '301',
+            'status_page_id' => $publimedia->id,
+            'published' => true,
+        ]);
+        $this->assertDatabaseHas('monitors', [
+            'name' => 'Staging Publimedia02',
+            'url' => 'https://wordpress-302-200.cloudwaysapps.com',
+            'cloudways_server_id' => '200',
+            'cloudways_app_id' => '302',
+            'status_page_id' => $publimedia->id,
+        ]);
+
+        $this->assertDatabaseHas('monitors', [
+            'id' => $devisiaMonitor->id,
+            'name' => 'Sito Devisia',
+            'url' => 'https://devisia.example.com',
+            'status_page_id' => $devisia->id,
+            'cloudways_server_id' => '50',
+            'cloudways_app_id' => '90',
+        ]);
+        $this->assertDatabaseMissing('monitors', [
+            'cloudways_server_id' => '999',
+        ]);
+        $this->assertSame(1, Monitor::query()->where('status_page_id', $devisia->id)->count());
+        $this->assertSame(2, Monitor::query()->where('status_page_id', $publimedia->id)->count());
+        $this->assertDatabaseCount('monitors', 3);
+    }
+
     public function test_skips_when_access_token_is_missing(): void
     {
         config(['cloudways.access_token' => null]);

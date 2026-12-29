@@ -70,9 +70,18 @@ class CloudwaysClient
      */
     public function appIndex(?string $accessToken = null): array
     {
+        return $this->indexFromServers($this->listServers($accessToken));
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $servers
+     * @return array<string, array<string, mixed>>
+     */
+    public function indexFromServers(array $servers): array
+    {
         $index = [];
 
-        foreach ($this->listServers($accessToken) as $server) {
+        foreach ($servers as $server) {
             $serverId = CloudwaysAppUrl::stringValue($server['id'] ?? null);
 
             foreach ($this->appsFromServer($server) as $app) {
@@ -86,6 +95,26 @@ class CloudwaysClient
         }
 
         return $index;
+    }
+
+    /**
+     * @param  array<string, mixed>  $server
+     * @return list<array<string, mixed>>
+     */
+    public function appsFromServer(array $server): array
+    {
+        $serverId = CloudwaysAppUrl::stringValue($server['id'] ?? null);
+
+        if (! is_array($server['apps'] ?? null)) {
+            throw new CloudwaysException(
+                'Il server Cloudways "'.($serverId !== '' ? $serverId : '?').'" non contiene l\'elenco delle applicazioni.'
+            );
+        }
+
+        /** @var list<array<string, mixed>> $apps */
+        $apps = $server['apps'];
+
+        return array_values($apps);
     }
 
     public function configuredToken(): ?string
@@ -165,26 +194,6 @@ class CloudwaysClient
         $servers = Cache::remember($cacheKey, 60, fn (): array => $this->listServers($token));
 
         return $servers;
-    }
-
-    /**
-     * @param  array<string, mixed>  $server
-     * @return list<array<string, mixed>>
-     */
-    private function appsFromServer(array $server): array
-    {
-        $serverId = CloudwaysAppUrl::stringValue($server['id'] ?? null);
-
-        if (! is_array($server['apps'] ?? null)) {
-            throw new CloudwaysException(
-                'Il server Cloudways "'.($serverId !== '' ? $serverId : '?').'" non contiene l\'elenco delle applicazioni.'
-            );
-        }
-
-        /** @var list<array<string, mixed>> $apps */
-        $apps = $server['apps'];
-
-        return array_values($apps);
     }
 
     /**

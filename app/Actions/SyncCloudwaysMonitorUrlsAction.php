@@ -14,6 +14,13 @@ use InvalidArgumentException;
 
 class SyncCloudwaysMonitorUrlsAction
 {
+    /**
+     * Server labels imported onto the Publimedia status page even when they have no linked monitors yet.
+     *
+     * @var list<string>
+     */
+    private const PUBLIMEDIA_SERVER_LABELS = ['publimedia', 'publimedia02'];
+
     public function __construct(
         private readonly CloudwaysClient $client,
         private readonly ImportCloudwaysAppsAction $import,
@@ -40,11 +47,16 @@ class SyncCloudwaysMonitorUrlsAction
             'removed' => 0,
         ];
 
-        if ($monitors->isEmpty()) {
+        $publimediaPage = StatusPage::query()
+            ->where('slug', StatusPage::PUBLIMEDIA_SLUG)
+            ->first();
+
+        if ($monitors->isEmpty() && $publimediaPage === null) {
             return $result;
         }
 
-        $index = $this->client->appIndex($accessToken);
+        $servers = $this->client->listServers($accessToken);
+        $index = $this->client->indexFromServers($servers);
 
         foreach ($monitors as $monitor) {
             $key = $monitor->cloudways_server_id.':'.$monitor->cloudways_app_id;
@@ -103,7 +115,16 @@ class SyncCloudwaysMonitorUrlsAction
             $result['updated']++;
         }
 
-        $result['removed'] += $this->removeReplacedTemporaryUrls($index);
+        if ($monitors->isNotEmpty()) {
+            $result['removed'] += $this->removeReplacedTemporaryUrls($index);
+        }
+
+        if ($publimediaPage !== null) {
+            $importedLabeled = $this->importPublimediaLabeledServers($servers, $publimediaPage);
+            $result['created'] += $importedLabeled['created'];
+            $result['linked'] += $importedLabeled['linked'];
+            $result['failed'] += $importedLabeled['failed'];
+        }
 
         $imported = $this->importNewApps(
             Monitor::query()
@@ -290,5 +311,47 @@ class SyncCloudwaysMonitorUrlsAction
         }
 
         return StatusPage::query()->find((int) $statusPageId);
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $servers
+     * @return array{created: int, linked: int, failed: int}
+     */
+    private function importPublimediaLabeledServers(array $servers, StatusPage $publimediaPage): array
+    {
+        $imported = [
+            'created' => 0,
+            'linked' => 0,
+            'failed' => 0,
+        ];
+
+        foreach ($servers as $server) {
+            if (! is_array($server) || ! $this->isPublimediaServerLabel($server['label'] ?? null)) {
+                continue;
+            }
+
+            $serverId = CloudwaysAppUrl::stringValue($server['id'] ?? null);
+            if ($serverId === '') {
+                continue;
+            }
+
+            $result = $this->import->importApps(
+                $serverId,
+                $publimediaPage,
+                $this->client->appsFromServer($server),
+            );
+            $imported['created'] += $result['created'];
+            $imported['linked'] += $result['linked'];
+            $imported['failed'] += $result['failed'];
+        }
+
+        return $imported;
+    }
+
+    private function isPublimediaServerLabel(mixed $label): bool
+    {
+        $normalized = mb_strtolower(CloudwaysAppUrl::stringValue($label));
+
+        return in_array($normalized, self::PUBLIMEDIA_SERVER_LABELS, true);
     }
 }
