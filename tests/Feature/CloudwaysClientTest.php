@@ -59,6 +59,32 @@ class CloudwaysClientTest extends TestCase
         $this->assertSame('Sito Cliente', $apps[0]['label']);
     }
 
+    public function test_reads_server_php_version_from_manage_settings(): void
+    {
+        Http::fake([
+            'https://api.cloudways.com/api/v2/server/manage/settings*' => Http::response([
+                'status' => true,
+                'settings' => [
+                    'package_versions' => [
+                        'php' => '8.1',
+                        'platform' => 'debian11',
+                        'mariadb' => '10.6',
+                    ],
+                ],
+            ]),
+        ]);
+
+        $version = app(CloudwaysClient::class)->serverPhpVersion('100', 'test-token');
+
+        $this->assertSame('8.1', $version);
+
+        Http::assertSent(function ($request): bool {
+            return str_starts_with($request->url(), 'https://api.cloudways.com/api/v2/server/manage/settings')
+                && $request['server_id'] === '100'
+                && $request->hasHeader('Authorization', 'Bearer test-token');
+        });
+    }
+
     public function test_throws_when_token_is_missing(): void
     {
         $this->expectException(CloudwaysException::class);
