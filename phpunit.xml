@@ -33,5 +33,9 @@
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>
         <env name="CLOUDWAYS_ACCESS_TOKEN" value=""/>
+        <env name="CLOUDWAYS_PUBLIMEDIA_SSH_USER" value=""/>
+        <env name="CLOUDWAYS_PUBLIMEDIA_SSH_PASSWORD" value=""/>
+        <env name="CLOUDWAYS_PUBLIMEDIA02_SSH_USER" value=""/>
+        <env name="CLOUDWAYS_PUBLIMEDIA02_SSH_PASSWORD" value=""/>
     </php>
 </phpunit>

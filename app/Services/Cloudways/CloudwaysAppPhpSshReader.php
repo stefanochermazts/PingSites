@@ -58,7 +58,11 @@ class CloudwaysAppPhpSshReader
         }
 
         $canUseApp = $sysUser !== null && $sysPassword !== null;
-        $credentialsFound = $canUseMaster || $canUseApp;
+        $envCredentials = (! $canUseMaster && ! $canUseApp)
+            ? CloudwaysEnvSshCredentials::forServer($server)
+            : null;
+        $canUseEnv = $envCredentials !== null;
+        $credentialsFound = $canUseMaster || $canUseApp || $canUseEnv;
 
         if ($host === '' || $sysUser === null) {
             return $this->incompleteProbe(
@@ -69,7 +73,7 @@ class CloudwaysAppPhpSshReader
             );
         }
 
-        if (! $canUseMaster && ! $canUseApp) {
+        if (! $canUseMaster && ! $canUseApp && ! $canUseEnv) {
             return new CloudwaysAppPhpProbe(
                 status: CloudwaysAppPhpRead::MISSING_CREDENTIALS,
                 credentialsFound: false,
@@ -130,7 +134,11 @@ class CloudwaysAppPhpSshReader
                 $sysPassword = $fetched['sys_password'] ?? null;
             }
             $canUseApp = $sysUser !== null && $sysPassword !== null;
-            $credentialsFound = $canUseMaster || $canUseApp;
+            if (! $canUseMaster && ! $canUseApp && ! $canUseEnv) {
+                $envCredentials = CloudwaysEnvSshCredentials::forServer($server);
+                $canUseEnv = $envCredentials !== null;
+            }
+            $credentialsFound = $canUseMaster || $canUseApp || $canUseEnv;
         }
 
         if ($canUseApp) {
@@ -146,6 +154,29 @@ class CloudwaysAppPhpSshReader
                     $sysUser,
                     $sysUser,
                     'app',
+                    $sessionRead,
+                    $attempts,
+                );
+            }
+
+            $failureReason = $sessionRead['failureReason'] ?? $failureReason;
+        }
+
+        if (! $canUseMaster && ! $canUseApp && $canUseEnv && is_array($envCredentials)) {
+            $envUser = $envCredentials['user'];
+            $envPassword = $envCredentials['password'];
+            $sessionRead = $this->probeSession($host, $envUser, $envPassword, $sysUser, $app);
+            $attempts = array_merge($attempts, $sessionRead['attempts']);
+            $connected = $connected || $sessionRead['connected'];
+            $sshUsername = $envUser;
+            $sshUserKind = 'env';
+
+            if ($sessionRead['version'] !== null) {
+                return $this->foundProbe(
+                    $host,
+                    $sysUser,
+                    $envUser,
+                    'env',
                     $sessionRead,
                     $attempts,
                 );
