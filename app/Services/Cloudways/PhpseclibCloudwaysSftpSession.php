@@ -10,6 +10,21 @@ class PhpseclibCloudwaysSftpSession implements CloudwaysSftpSession
         private readonly SFTP $sftp,
     ) {}
 
+    public function home(): ?string
+    {
+        $pwd = $this->sftp->pwd();
+        if (! is_string($pwd)) {
+            return null;
+        }
+
+        $pwd = trim($pwd);
+        if ($pwd === '' || $pwd === '.' || preg_match('#^/[A-Za-z0-9._/-]*$#', $pwd) !== 1) {
+            return null;
+        }
+
+        return rtrim($pwd, '/') ?: '/';
+    }
+
     public function readlink(string $path): ?string
     {
         $target = $this->sftp->readlink($path);

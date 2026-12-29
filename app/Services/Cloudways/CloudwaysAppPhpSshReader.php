@@ -96,7 +96,7 @@ class CloudwaysAppPhpSshReader
         $failureReason = null;
 
         if ($canUseMaster) {
-            $sessionRead = $this->probeSession($host, $masterUser, $masterPassword, $sysUser, $app);
+            $sessionRead = $this->probeSession($host, $masterUser, $masterPassword, $sysUser, $server, $app);
             $attempts = $sessionRead['attempts'];
             $connected = $sessionRead['connected'];
             $sshUsername = $masterUser;
@@ -142,7 +142,7 @@ class CloudwaysAppPhpSshReader
         }
 
         if ($canUseApp) {
-            $sessionRead = $this->probeSession($host, $sysUser, $sysPassword, $sysUser, $app);
+            $sessionRead = $this->probeSession($host, $sysUser, $sysPassword, $sysUser, $server, $app);
             $attempts = array_merge($attempts, $sessionRead['attempts']);
             $connected = $connected || $sessionRead['connected'];
             $sshUsername = $sysUser;
@@ -165,7 +165,7 @@ class CloudwaysAppPhpSshReader
         if (! $canUseMaster && ! $canUseApp && $canUseEnv && is_array($envCredentials)) {
             $envUser = $envCredentials['user'];
             $envPassword = $envCredentials['password'];
-            $sessionRead = $this->probeSession($host, $envUser, $envPassword, $sysUser, $app);
+            $sessionRead = $this->probeSession($host, $envUser, $envPassword, $sysUser, $server, $app);
             $attempts = array_merge($attempts, $sessionRead['attempts']);
             $connected = $connected || $sessionRead['connected'];
             $sshUsername = $envUser;
@@ -211,6 +211,7 @@ class CloudwaysAppPhpSshReader
     }
 
     /**
+     * @param  array<string, mixed>  $server
      * @param  array<string, mixed>  $app
      * @return array{connected: bool, attempts: list<array{path: string, source: string, version: string|null}>, version: string|null, path: string|null, failureReason: string|null}
      */
@@ -219,6 +220,7 @@ class CloudwaysAppPhpSshReader
         string $username,
         string $password,
         string $sysUser,
+        array $server,
         array $app,
     ): array {
         try {
@@ -239,9 +241,16 @@ class CloudwaysAppPhpSshReader
             ];
         }
 
+        $home = null;
+        try {
+            $home = $session->home();
+        } catch (Throwable) {
+            $home = null;
+        }
+
         $attempts = [];
 
-        foreach ($this->phpSymlinkPaths($sysUser) as $path) {
+        foreach ($this->phpSymlinkPaths($sysUser, $home) as $path) {
             $target = $session->readlink($path);
             $version = is_string($target) ? CloudwaysAppPhp::fromBinaryPath($target) : null;
             $attempts[] = [
@@ -260,7 +269,7 @@ class CloudwaysAppPhpSshReader
             }
         }
 
-        foreach ($this->phpVersionFilePaths($sysUser, $app) as $path) {
+        foreach ($this->phpVersionFilePaths($sysUser, $server, $app, $home) as $path) {
             $contents = $session->read($path);
             $version = is_string($contents) ? CloudwaysAppPhp::fromPhpVersionFile($contents) : null;
             $attempts[] = [
@@ -304,26 +313,58 @@ class CloudwaysAppPhpSshReader
     /**
      * @return list<string>
      */
-    private function phpSymlinkPaths(string $sysUser): array
+    private function phpSymlinkPaths(string $sysUser, ?string $home): array
     {
-        return ['/home/master/applications/'.$sysUser.'/.cw/bin/php'];
+        $relative = 'applications/'.$sysUser.'/.cw/bin/php';
+        $paths = [
+            $relative,
+            '.cw/bin/php',
+        ];
+
+        if ($home !== null) {
+            $paths[] = $this->joinHome($home, $relative);
+            $paths[] = $this->joinHome($home, '.cw/bin/php');
+        }
+
+        $paths[] = '/home/master/applications/'.$sysUser.'/.cw/bin/php';
+
+        return array_values(array_unique($paths));
     }
 
     /**
+     * @param  array<string, mixed>  $server
      * @param  array<string, mixed>  $app
      * @return list<string>
      */
-    private function phpVersionFilePaths(string $sysUser, array $app): array
+    private function phpVersionFilePaths(string $sysUser, array $server, array $app, ?string $home): array
     {
-        $paths = [];
+        $relative = 'applications/'.$sysUser.'/.php_version';
+        $paths = [
+            $relative,
+            '.php_version',
+        ];
 
-        foreach ($this->appFqdns($app) as $fqdn) {
+        if ($home !== null) {
+            $paths[] = $this->joinHome($home, $relative);
+            $paths[] = $this->joinHome($home, '.php_version');
+        }
+
+        foreach ($this->phpVersionFqdns($server, $app) as $fqdn) {
             $paths[] = '/home/'.$fqdn.'/'.$sysUser.'/.php_version';
         }
 
         $paths[] = '/home/master/applications/'.$sysUser.'/.php_version';
 
         return array_values(array_unique($paths));
+    }
+
+    private function joinHome(string $home, string $relative): string
+    {
+        if ($home === '/') {
+            return '/'.$relative;
+        }
+
+        return $home.'/'.$relative;
     }
 
     /**
@@ -352,12 +393,18 @@ class CloudwaysAppPhpSshReader
     }
 
     /**
+     * @param  array<string, mixed>  $server
      * @param  array<string, mixed>  $app
      * @return list<string>
      */
-    private function appFqdns(array $app): array
+    private function phpVersionFqdns(array $server, array $app): array
     {
         $fqdns = [];
+
+        $serverFqdn = $this->safeName(CloudwaysAppUrl::stringValue($server['server_fqdn'] ?? null));
+        if ($serverFqdn !== null) {
+            $fqdns[] = $serverFqdn;
+        }
 
         foreach (['app_fqdn', 'cname'] as $key) {
             $value = CloudwaysAppUrl::stringValue($app[$key] ?? null);

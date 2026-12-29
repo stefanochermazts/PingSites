@@ -71,7 +71,7 @@ class TestCloudwaysAppPhpCommandTest extends TestCase
             ->expectsOutputToContain('URL: https://www.benpower.example')
             ->expectsOutputToContain('PHP salvato: 8.1')
             ->expectsOutputToContain('Credenziali SSH: sì')
-            ->expectsOutputToContain('Percorso: /home/master/applications/sysuser1/.cw/bin/php')
+            ->expectsOutputToContain('Percorso: applications/sysuser1/.cw/bin/php')
             ->expectsOutputToContain('Versione file: 8.4')
             ->expectsOutputToContain('Default server: 8.1')
             ->doesntExpectOutputToContain('master-secret')
@@ -80,6 +80,14 @@ class TestCloudwaysAppPhpCommandTest extends TestCase
 
         $this->assertSame('8.1', $monitor->fresh()->php_version);
         $this->assertSame('master_user', $this->sftp->connections[0]['username']);
+        $this->assertContains(
+            'applications/sysuser1/.cw/bin/php',
+            array_column($this->sftp->operations, 'path'),
+        );
+        $this->assertContains(
+            '/home/master/applications/sysuser1/.cw/bin/php',
+            array_column($this->sftp->operations, 'path'),
+        );
         $this->assertLogsDoNotContainSecrets();
 
         $phpLog = $this->phpLog('Test PHP applicazione Cloudways');
@@ -87,6 +95,14 @@ class TestCloudwaysAppPhpCommandTest extends TestCase
         $this->assertSame('Benpower', $phpLog->context['monitor']);
         $this->assertTrue($phpLog->context['credentials_found']);
         $this->assertSame('/home/master/applications/sysuser1/.cw/bin/php', $phpLog->context['path']);
+        $this->assertContains(
+            'applications/sysuser1/.cw/bin/php',
+            $phpLog->context['paths_tried'],
+        );
+        $this->assertContains(
+            '/home/master/applications/sysuser1/.cw/bin/php',
+            $phpLog->context['paths_tried'],
+        );
         $this->assertSame('8.4', $phpLog->context['file_version']);
         $this->assertSame('8.1', $phpLog->context['server_default']);
         $this->assertNull($phpLog->context['fallback']);
