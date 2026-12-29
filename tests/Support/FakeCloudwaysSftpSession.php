@@ -12,6 +12,11 @@ class FakeCloudwaysSftpSession implements CloudwaysSftpSession
         public readonly string $username,
     ) {}
 
+    public function home(): ?string
+    {
+        return $this->client->home;
+    }
+
     public function readlink(string $path): ?string
     {
         $this->client->operations[] = ['op' => 'readlink', 'path' => $path, 'username' => $this->username];

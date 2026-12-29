@@ -38,7 +38,11 @@ class CloudwaysAppPhpSshReaderTest extends TestCase
         $this->assertSame('master_user', $this->sftp->connections[0]['username']);
         $this->assertSame('11.62.111.11', $this->sftp->connections[0]['host']);
         $this->assertSame('readlink', $this->sftp->operations[0]['op']);
-        $this->assertSame('/home/master/applications/sysuser1/.cw/bin/php', $this->sftp->operations[0]['path']);
+        $this->assertSame('applications/sysuser1/.cw/bin/php', $this->sftp->operations[0]['path']);
+        $this->assertContains(
+            '/home/master/applications/sysuser1/.cw/bin/php',
+            array_column($this->sftp->operations, 'path'),
+        );
         Http::assertNothingSent();
     }
 
@@ -139,7 +143,11 @@ class CloudwaysAppPhpSshReaderTest extends TestCase
         $this->assertSame(CloudwaysEnvSshFixtures::publimediaSecret(), $this->sftp->connections[0]['password']);
         $this->assertSame('11.62.111.11', $this->sftp->connections[0]['host']);
         $this->assertSame('readlink', $this->sftp->operations[0]['op']);
-        $this->assertSame('/home/master/applications/sysuser1/.cw/bin/php', $this->sftp->operations[0]['path']);
+        $this->assertSame('applications/sysuser1/.cw/bin/php', $this->sftp->operations[0]['path']);
+        $this->assertContains(
+            '/home/master/applications/sysuser1/.cw/bin/php',
+            array_column($this->sftp->operations, 'path'),
+        );
     }
 
     public function test_matches_publimedia_label_case_insensitively_for_env_credentials(): void
@@ -193,6 +201,88 @@ class CloudwaysAppPhpSshReaderTest extends TestCase
         $this->assertSame('master_user', $this->sftp->connections[0]['username']);
         $this->assertSame('master-secret', $this->sftp->connections[0]['password']);
         Http::assertNothingSent();
+    }
+
+    public function test_reads_php_version_from_sftp_home_relative_symlink(): void
+    {
+        $this->sftp->links['applications/sysuser1/.cw/bin/php'] = '/usr/bin/php8.4';
+
+        $result = app(CloudwaysAppPhpSshReader::class)->read($this->server(), $this->appPayload());
+
+        $this->assertTrue($result->isFound());
+        $this->assertSame('8.4', $result->version);
+        $this->assertSame('applications/sysuser1/.cw/bin/php', $this->sftp->operations[0]['path']);
+    }
+
+    public function test_reads_php_version_from_canonical_sftp_home_when_absolute_home_path_is_absent(): void
+    {
+        $this->sftp->home = '/mnt/BLOCKSTORAGE/home/master';
+        $this->sftp->links['/mnt/BLOCKSTORAGE/home/master/applications/sysuser1/.cw/bin/php'] = '/usr/bin/php8.4';
+
+        $result = app(CloudwaysAppPhpSshReader::class)->read($this->server(), $this->appPayload());
+
+        $this->assertTrue($result->isFound());
+        $this->assertSame('8.4', $result->version);
+        $this->assertContains(
+            '/mnt/BLOCKSTORAGE/home/master/applications/sysuser1/.cw/bin/php',
+            array_column($this->sftp->operations, 'path'),
+        );
+    }
+
+    public function test_reads_php_version_file_relative_to_sftp_home(): void
+    {
+        $this->sftp->files['applications/sysuser1/.php_version'] = "8.4\n";
+
+        $result = app(CloudwaysAppPhpSshReader::class)->read($this->server(), $this->appPayload());
+
+        $this->assertTrue($result->isFound());
+        $this->assertSame('8.4', $result->version);
+        $this->assertContains(
+            'applications/sysuser1/.php_version',
+            array_column($this->sftp->operations, 'path'),
+        );
+    }
+
+    public function test_reads_php_version_file_from_application_home(): void
+    {
+        $this->sftp->home = '/';
+        $this->sftp->links['.cw/bin/php'] = '/usr/bin/php8.4';
+
+        $server = $this->server();
+        $server['master_password'] = '********';
+
+        Http::fake([
+            'https://api.cloudways.com/api/v2/app/creds*' => Http::response([
+                'app_creds' => [
+                    [
+                        'id' => '12345',
+                        'sys_user' => 'sysuser1',
+                        'sys_password' => 'app-secret',
+                    ],
+                ],
+            ]),
+        ]);
+
+        $result = app(CloudwaysAppPhpSshReader::class)->read($server, $this->appPayload());
+
+        $this->assertTrue($result->isFound());
+        $this->assertSame('8.4', $result->version);
+        $this->assertSame('sysuser1', $this->sftp->connections[0]['username']);
+        $this->assertContains('.cw/bin/php', array_column($this->sftp->operations, 'path'));
+    }
+
+    public function test_reads_php_version_file_under_server_fqdn(): void
+    {
+        $this->sftp->files['/home/11111-50482.cloudwaysapps.com/sysuser1/.php_version'] = "8.4\n";
+
+        $result = app(CloudwaysAppPhpSshReader::class)->read($this->server(), $this->appPayload());
+
+        $this->assertTrue($result->isFound());
+        $this->assertSame('8.4', $result->version);
+        $this->assertContains(
+            '/home/11111-50482.cloudwaysapps.com/sysuser1/.php_version',
+            array_column($this->sftp->operations, 'path'),
+        );
     }
 
     public function test_does_not_use_env_credentials_for_unrelated_server_labels(): void

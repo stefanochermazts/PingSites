@@ -24,6 +24,8 @@ class FakeCloudwaysSftpClient implements CloudwaysSftpClient
 
     public bool $disconnected = false;
 
+    public ?string $home = '/home/master';
+
     public function connect(string $host, int $port, string $username, string $password): CloudwaysSftpSession
     {
         $this->connections[] = [
