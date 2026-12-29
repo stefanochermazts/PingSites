@@ -11,7 +11,7 @@ class SyncCloudwaysMonitorUrlsCommand extends Command
 {
     protected $signature = 'cloudways:sync-monitor-urls';
 
-    protected $description = 'Aggiorna gli URL Cloudways e importa le nuove app dei server già collegati';
+    protected $description = 'Aggiorna gli URL Cloudways e importa le nuove app dei server già collegati e dei server Publimedia';
 
     public function handle(CloudwaysClient $client, SyncCloudwaysMonitorUrlsAction $sync): int
     {
