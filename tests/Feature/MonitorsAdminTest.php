@@ -36,7 +36,7 @@ class MonitorsAdminTest extends TestCase
             ->callAction(TestAction::make(DeleteAction::class)->table($monitor))
             ->assertNotified();
 
-        $this->assertDatabaseMissing('monitors', ['id' => $monitor->id]);
+        $this->assertSoftDeleted('monitors', ['id' => $monitor->id]);
     }
 
     public function test_can_search_monitors_by_name_url_and_status(): void

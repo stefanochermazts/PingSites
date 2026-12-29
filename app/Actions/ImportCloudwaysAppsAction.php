@@ -88,12 +88,16 @@ class ImportCloudwaysAppsAction
             return 'failed';
         }
 
-        $existingById = Monitor::query()
+        $existingById = Monitor::withTrashed()
             ->where('cloudways_server_id', $serverId)
             ->where('cloudways_app_id', $appId)
             ->first();
 
         if ($existingById !== null) {
+            if ($existingById->trashed()) {
+                $existingById->restore();
+            }
+
             return 'skipped';
         }
 

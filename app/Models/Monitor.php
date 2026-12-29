@@ -10,13 +10,17 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Monitor extends Model
 {
+    use SoftDeletes;
+
     protected static function booted(): void
     {
         static::saved(fn (Monitor $monitor) => StatusPageService::forgetAllCaches($monitor));
         static::deleted(fn (Monitor $monitor) => StatusPageService::forgetAllCaches($monitor));
+        static::restored(fn (Monitor $monitor) => StatusPageService::forgetAllCaches($monitor));
     }
 
     protected $fillable = [
