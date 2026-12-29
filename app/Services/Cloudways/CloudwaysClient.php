@@ -128,6 +128,50 @@ class CloudwaysClient
         return CloudwaysAppPhp::fromServerSettings($payload);
     }
 
+    /**
+     * Application SSH user from GET /app/creds.
+     *
+     * Official payload: app_creds[].sys_user and sys_password.
+     *
+     * @return array{sys_user: string, sys_password: string}|null
+     */
+    public function appSshCredentials(string $serverId, string $appId, ?string $accessToken = null): ?array
+    {
+        $token = $this->resolveToken($accessToken);
+        $payload = $this->get('/app/creds', $token, [
+            'server_id' => $serverId,
+            'app_id' => $appId,
+        ]);
+
+        $creds = $payload['app_creds'] ?? null;
+        if (! is_array($creds)) {
+            return null;
+        }
+
+        foreach ($creds as $cred) {
+            if (! is_array($cred)) {
+                continue;
+            }
+
+            $sysUser = CloudwaysAppUrl::stringValue($cred['sys_user'] ?? null);
+            $sysPassword = CloudwaysAppPhp::usableSecret($cred['sys_password'] ?? null);
+            if ($sysUser === '' || $sysPassword === null) {
+                continue;
+            }
+
+            if (preg_match('/^[A-Za-z0-9._-]+$/', $sysUser) !== 1) {
+                continue;
+            }
+
+            return [
+                'sys_user' => $sysUser,
+                'sys_password' => $sysPassword,
+            ];
+        }
+
+        return null;
+    }
+
     public function configuredToken(): ?string
     {
         try {

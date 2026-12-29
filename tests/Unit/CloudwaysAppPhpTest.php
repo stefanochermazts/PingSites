@@ -56,4 +56,23 @@ class CloudwaysAppPhpTest extends TestCase
             ],
         ]));
     }
+
+    public function test_reads_php_from_cw_bin_symlink_target(): void
+    {
+        $this->assertSame('8.4', CloudwaysAppPhp::fromBinaryPath('/usr/bin/php8.4'));
+        $this->assertSame('8.3', CloudwaysAppPhp::fromBinaryPath('php83'));
+    }
+
+    public function test_reads_php_from_php_version_file(): void
+    {
+        $this->assertSame('8.2', CloudwaysAppPhp::fromPhpVersionFile("8.2\n"));
+        $this->assertSame('8.4', CloudwaysAppPhp::fromPhpVersionFile("php84\n"));
+    }
+
+    public function test_treats_masked_cloudways_secrets_as_unusable(): void
+    {
+        $this->assertNull(CloudwaysAppPhp::usableSecret('********'));
+        $this->assertNull(CloudwaysAppPhp::usableSecret(''));
+        $this->assertSame('master-secret', CloudwaysAppPhp::usableSecret('master-secret'));
+    }
 }

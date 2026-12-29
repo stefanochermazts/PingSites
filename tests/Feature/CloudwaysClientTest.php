@@ -59,6 +59,35 @@ class CloudwaysClientTest extends TestCase
         $this->assertSame('Sito Cliente', $apps[0]['label']);
     }
 
+    public function test_reads_app_ssh_credentials(): void
+    {
+        Http::fake([
+            'https://api.cloudways.com/api/v2/app/creds*' => Http::response([
+                'app_creds' => [
+                    [
+                        'id' => '12345',
+                        'sys_password' => 'app-secret',
+                        'sys_user' => 'sysuser1',
+                    ],
+                ],
+            ]),
+        ]);
+
+        $creds = app(CloudwaysClient::class)->appSshCredentials('50482', '131933', 'test-token');
+
+        $this->assertSame([
+            'sys_user' => 'sysuser1',
+            'sys_password' => 'app-secret',
+        ], $creds);
+
+        Http::assertSent(function ($request): bool {
+            return str_starts_with($request->url(), 'https://api.cloudways.com/api/v2/app/creds')
+                && (string) $request['server_id'] === '50482'
+                && (string) $request['app_id'] === '131933'
+                && $request->hasHeader('Authorization', 'Bearer test-token');
+        });
+    }
+
     public function test_reads_server_php_version_from_manage_settings(): void
     {
         Http::fake([

@@ -10,7 +10,8 @@ class CloudwaysAppPhp
      * Official GET /server, GET /apps/flexible and GET /app/{appId} payloads do
      * not include a per-app PHP field. If a live app object still carries
      * `php_version` or `phpVersion`, that value is used. Otherwise the caller
-     * should fall back to GET /server/manage/settings.
+     * should read the application files over SSH, then fall back to
+     * GET /server/manage/settings.
      *
      * @param  array<string, mixed>  $app
      */
@@ -48,7 +49,61 @@ class CloudwaysAppPhp
         return self::normalize($packages['php'] ?? null);
     }
 
-    private static function normalize(mixed $value): ?string
+    /**
+     * PHP version from the Cloudways `.cw/bin/php` symlink target.
+     *
+     * Example: `/usr/bin/php8.4` → `8.4`.
+     */
+    public static function fromBinaryPath(string $path): ?string
+    {
+        $base = basename(str_replace('\\', '/', trim($path)));
+        if ($base === '' || $base === '.' || $base === '..') {
+            return null;
+        }
+
+        if (preg_match('/^php(?:-fpm)?(\d+)\.(\d+)(?:\.(\d+))?$/i', $base, $matches) === 1) {
+            return isset($matches[3]) && $matches[3] !== ''
+                ? $matches[1].'.'.$matches[2].'.'.$matches[3]
+                : $matches[1].'.'.$matches[2];
+        }
+
+        if (preg_match('/^php(\d)(\d)$/i', $base, $matches) === 1) {
+            return $matches[1].'.'.$matches[2];
+        }
+
+        $normalized = self::normalize($base);
+
+        return $normalized !== $base ? $normalized : null;
+    }
+
+    /**
+     * PHP version from the Cloudways `.php_version` file.
+     */
+    public static function fromPhpVersionFile(string $contents): ?string
+    {
+        $line = trim(strtok($contents, "\r\n") ?: '');
+        if ($line === '') {
+            return null;
+        }
+
+        if (preg_match('/^(?:php)?\s*(\d)(\d)$/i', $line, $matches) === 1) {
+            return $matches[1].'.'.$matches[2];
+        }
+
+        return self::fromBinaryPath($line) ?? self::normalize($line);
+    }
+
+    public static function usableSecret(mixed $value): ?string
+    {
+        $secret = CloudwaysAppUrl::stringValue($value);
+        if ($secret === '' || preg_match('/^\*+$/', $secret) === 1) {
+            return null;
+        }
+
+        return $secret;
+    }
+
+    public static function normalize(mixed $value): ?string
     {
         $version = CloudwaysAppUrl::stringValue($value);
 
@@ -56,10 +111,14 @@ class CloudwaysAppPhp
             return null;
         }
 
-        if (preg_match('/^(?:php)?\s*(\d+\.\d+(?:\.\d+)?)$/i', $version, $matches) !== 1) {
-            return $version;
+        if (preg_match('/^(?:php)?\s*(\d+\.\d+(?:\.\d+)?)$/i', $version, $matches) === 1) {
+            return $matches[1];
         }
 
-        return $matches[1];
+        if (preg_match('/^(?:php)?\s*(\d)(\d)$/i', $version, $matches) === 1) {
+            return $matches[1].'.'.$matches[2];
+        }
+
+        return $version;
     }
 }

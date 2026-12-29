@@ -5,6 +5,7 @@ namespace App\Actions;
 use App\Models\Monitor;
 use App\Models\StatusPage;
 use App\Services\Cloudways\CloudwaysAppPhp;
+use App\Services\Cloudways\CloudwaysAppPhpSshReader;
 use App\Services\Cloudways\CloudwaysAppUrl;
 use App\Services\Cloudways\CloudwaysClient;
 use App\Services\Cloudways\CloudwaysException;
@@ -26,6 +27,7 @@ class SyncCloudwaysMonitorUrlsAction
         private readonly CloudwaysClient $client,
         private readonly ImportCloudwaysAppsAction $import,
         private readonly SsrfGuard $ssrfGuard,
+        private readonly CloudwaysAppPhpSshReader $appPhpReader,
     ) {}
 
     /**
@@ -144,15 +146,16 @@ class SyncCloudwaysMonitorUrlsAction
         $result['linked'] += $imported['linked'];
         $result['failed'] += $imported['failed'];
 
-        $this->syncPublimediaPhpVersions($index);
+        $this->syncPublimediaPhpVersions($servers, $index, $accessToken);
 
         return $result;
     }
 
     /**
+     * @param  list<array<string, mixed>>  $servers
      * @param  array<string, array<string, mixed>>  $index
      */
-    private function syncPublimediaPhpVersions(array $index): void
+    private function syncPublimediaPhpVersions(array $servers, array $index, ?string $accessToken = null): void
     {
         $statusPage = StatusPage::query()
             ->where('slug', StatusPage::PUBLIMEDIA_SLUG)
@@ -168,30 +171,76 @@ class SyncCloudwaysMonitorUrlsAction
             ->whereNotNull('cloudways_app_id')
             ->get();
 
+        $serversById = $this->serversById($servers);
+
         /** @var array<string, string|null> $serverPhpVersions */
         $serverPhpVersions = [];
 
-        foreach ($monitors as $monitor) {
-            $app = $index[$monitor->cloudways_server_id.':'.$monitor->cloudways_app_id] ?? null;
-            if (! is_array($app)) {
-                continue;
-            }
+        try {
+            foreach ($monitors as $monitor) {
+                $app = $index[$monitor->cloudways_server_id.':'.$monitor->cloudways_app_id] ?? null;
+                if (! is_array($app)) {
+                    continue;
+                }
 
-            $phpVersion = CloudwaysAppPhp::fromApp($app);
-            if ($phpVersion === null) {
-                $phpVersion = $this->publimediaServerPhpVersion(
-                    (string) $monitor->cloudways_server_id,
-                    $serverPhpVersions,
-                );
-            }
+                $phpVersion = CloudwaysAppPhp::fromApp($app);
+                if ($phpVersion === null) {
+                    $server = $serversById[(string) $monitor->cloudways_server_id] ?? [];
+                    $read = $this->appPhpReader->read($server, $app, $accessToken);
 
-            if ($phpVersion === null || $monitor->php_version === $phpVersion) {
-                continue;
-            }
+                    if ($read->credentialsMissing()) {
+                        Log::warning('Versione PHP applicazione Cloudways non letta: credenziali SSH mancanti', [
+                            'monitor_id' => $monitor->id,
+                            'cloudways_server_id' => $monitor->cloudways_server_id,
+                            'cloudways_app_id' => $monitor->cloudways_app_id,
+                        ]);
 
-            $monitor->php_version = $phpVersion;
-            $monitor->save();
+                        continue;
+                    }
+
+                    $phpVersion = $read->isFound() ? $read->version : null;
+                    if ($phpVersion === null) {
+                        $phpVersion = $this->publimediaServerPhpVersion(
+                            (string) $monitor->cloudways_server_id,
+                            $serverPhpVersions,
+                        );
+                    }
+                }
+
+                if ($phpVersion === null || $monitor->php_version === $phpVersion) {
+                    continue;
+                }
+
+                $monitor->php_version = $phpVersion;
+                $monitor->save();
+            }
+        } finally {
+            $this->appPhpReader->disconnect();
         }
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $servers
+     * @return array<string, array<string, mixed>>
+     */
+    private function serversById(array $servers): array
+    {
+        $indexed = [];
+
+        foreach ($servers as $server) {
+            if (! is_array($server)) {
+                continue;
+            }
+
+            $serverId = CloudwaysAppUrl::stringValue($server['id'] ?? null);
+            if ($serverId === '') {
+                continue;
+            }
+
+            $indexed[$serverId] = $server;
+        }
+
+        return $indexed;
     }
 
     /**
