@@ -22,7 +22,7 @@ class SyncWordpressThemesAction
     ) {}
 
     /**
-     * @return array{updated: int, skipped: int, failed: int}
+     * @return array{updated: int, skipped: int, failed: int, failed_monitors: list<array{id: int, name: string, url: string}>}
      */
     public function handle(): array
     {
@@ -30,6 +30,7 @@ class SyncWordpressThemesAction
             'updated' => 0,
             'skipped' => 0,
             'failed' => 0,
+            'failed_monitors' => [],
         ];
 
         $statusPage = StatusPage::query()
@@ -55,6 +56,11 @@ class SyncWordpressThemesAction
 
             if ($html === null) {
                 $result['failed']++;
+                $result['failed_monitors'][] = [
+                    'id' => $monitor->id,
+                    'name' => $monitor->name,
+                    'url' => $monitor->url,
+                ];
 
                 continue;
             }

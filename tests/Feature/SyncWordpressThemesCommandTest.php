@@ -71,7 +71,9 @@ class SyncWordpressThemesCommandTest extends TestCase
         ]);
 
         $this->artisan('monitors:sync-themes')
-            ->assertSuccessful();
+            ->assertSuccessful()
+            ->expectsOutputToContain('HTML non disponibile per 1 monitor.')
+            ->expectsOutputToContain("#{$monitor->id} Sito WP https://cliente.example");
 
         $this->assertSame('Divi', $monitor->fresh()->wordpress_theme);
         $this->assertSame('divi', $monitor->fresh()->wordpress_theme_slug);

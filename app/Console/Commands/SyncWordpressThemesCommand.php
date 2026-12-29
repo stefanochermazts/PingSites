@@ -23,6 +23,10 @@ class SyncWordpressThemesCommand extends Command
 
         if ($result['failed'] > 0) {
             $this->warn("HTML non disponibile per {$result['failed']} monitor.");
+
+            foreach ($result['failed_monitors'] as $monitor) {
+                $this->warn("#{$monitor['id']} {$monitor['name']} {$monitor['url']}");
+            }
         }
 
         return self::SUCCESS;
