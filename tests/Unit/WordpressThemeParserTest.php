@@ -69,6 +69,26 @@ class WordpressThemeParserTest extends TestCase
             CSS;
 
         $this->assertSame('Hello Elementor', (new WordpressThemeParser)->nameFromStylesheet($css));
+        $this->assertSame('3.1.1', (new WordpressThemeParser)->versionFromStylesheet($css));
+    }
+
+    public function test_reads_theme_version_from_stylesheet_header(): void
+    {
+        $css = <<<'CSS'
+            /*
+            Theme Name: Total
+            Theme URI: https://total.wpexplorer.com/
+            Version: 6.4.2
+            */
+            body { margin: 0; }
+            CSS;
+
+        $this->assertSame('6.4.2', (new WordpressThemeParser)->versionFromStylesheet($css));
+    }
+
+    public function test_ignores_stylesheet_without_theme_version(): void
+    {
+        $this->assertNull((new WordpressThemeParser)->versionFromStylesheet("/*\nTheme Name: Total\n*/"));
     }
 
     public function test_ignores_stylesheet_without_theme_name(): void

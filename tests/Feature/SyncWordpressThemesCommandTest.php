@@ -34,7 +34,7 @@ class SyncWordpressThemesCommandTest extends TestCase
                 200,
             ),
             'https://cliente.example/wp-content/themes/hello-elementor/style.css' => Http::response(
-                "/*\nTheme Name: Hello Elementor\n*/",
+                "/*\nTheme Name: Hello Elementor\nVersion: 3.1.1\n*/",
                 200,
             ),
             'https://statico.example' => Http::response('<html><body>ok</body></html>', 200),
@@ -49,9 +49,11 @@ class SyncWordpressThemesCommandTest extends TestCase
 
         $this->assertSame('Hello Elementor', $wordpress->fresh()->wordpress_theme);
         $this->assertSame('hello-elementor', $wordpress->fresh()->wordpress_theme_slug);
+        $this->assertSame('3.1.1', $wordpress->fresh()->wordpress_theme_version);
         $this->assertSame('6.7.2', $wordpress->fresh()->wordpress_version);
         $this->assertNotNull($wordpress->fresh()->wordpress_theme_checked_at);
         $this->assertNull($plain->fresh()->wordpress_theme);
+        $this->assertNull($plain->fresh()->wordpress_theme_version);
         $this->assertNull($plain->fresh()->wordpress_version);
         $this->assertNotNull($plain->fresh()->wordpress_theme_checked_at);
         $this->assertNull($other->fresh()->wordpress_theme);
@@ -62,7 +64,7 @@ class SyncWordpressThemesCommandTest extends TestCase
     public function test_keeps_previous_theme_when_site_request_fails(): void
     {
         $publimedia = $this->publimediaPage();
-        $monitor = $this->monitor($publimedia, 'Sito WP', 'https://cliente.example', 'Divi', 'divi', '6.4.3');
+        $monitor = $this->monitor($publimedia, 'Sito WP', 'https://cliente.example', 'Divi', 'divi', '6.4.3', '4.25.1');
 
         Http::fake([
             'https://cliente.example' => Http::response('down', 500),
@@ -73,8 +75,31 @@ class SyncWordpressThemesCommandTest extends TestCase
 
         $this->assertSame('Divi', $monitor->fresh()->wordpress_theme);
         $this->assertSame('divi', $monitor->fresh()->wordpress_theme_slug);
+        $this->assertSame('4.25.1', $monitor->fresh()->wordpress_theme_version);
         $this->assertSame('6.4.3', $monitor->fresh()->wordpress_version);
         $this->assertNull($monitor->fresh()->wordpress_theme_checked_at);
+    }
+
+    public function test_keeps_detected_theme_name_when_stylesheet_is_unreachable(): void
+    {
+        $publimedia = $this->publimediaPage();
+        $monitor = $this->monitor($publimedia, 'Sito WP', 'https://cliente.example', 'Total', 'Total', '6.4.3', '6.4.2');
+
+        Http::fake([
+            'https://cliente.example' => Http::response(
+                '<body class="wp-theme-Total"><link rel="stylesheet" href="https://cliente.example/wp-content/themes/Total/style.css"></body>',
+                200,
+            ),
+            'https://cliente.example/wp-content/themes/Total/style.css' => Http::response('missing', 404),
+            'https://cliente.example/feed/' => Http::response('', 404),
+        ]);
+
+        $this->artisan('monitors:sync-themes')
+            ->assertSuccessful();
+
+        $this->assertSame('Total', $monitor->fresh()->wordpress_theme);
+        $this->assertSame('Total', $monitor->fresh()->wordpress_theme_slug);
+        $this->assertSame('6.4.2', $monitor->fresh()->wordpress_theme_version);
     }
 
     private function publimediaPage(): StatusPage
@@ -94,6 +119,7 @@ class SyncWordpressThemesCommandTest extends TestCase
         ?string $theme = null,
         ?string $themeSlug = null,
         ?string $version = null,
+        ?string $themeVersion = null,
     ): Monitor {
         return Monitor::query()->create([
             'name' => $name,
@@ -107,6 +133,7 @@ class SyncWordpressThemesCommandTest extends TestCase
             'verify_ssl' => true,
             'wordpress_theme' => $theme,
             'wordpress_theme_slug' => $themeSlug,
+            'wordpress_theme_version' => $themeVersion,
             'wordpress_version' => $version,
         ]);
     }

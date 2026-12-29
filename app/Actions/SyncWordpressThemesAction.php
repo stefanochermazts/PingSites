@@ -61,11 +61,16 @@ class SyncWordpressThemesAction
 
             $theme = $this->parser->fromHtml($html);
             if ($theme !== null) {
-                $theme = $this->withStylesheetName($monitor, $theme);
+                $theme = $this->withStylesheetDetails($monitor, $theme);
+                $monitor->wordpress_theme = $theme->displayName();
+                $monitor->wordpress_theme_slug = $theme->slug;
+                $monitor->wordpress_theme_version = $theme->version;
+            } else {
+                $monitor->wordpress_theme = null;
+                $monitor->wordpress_theme_slug = null;
+                $monitor->wordpress_theme_version = null;
             }
 
-            $monitor->wordpress_theme = $theme?->displayName();
-            $monitor->wordpress_theme_slug = $theme?->slug;
             $monitor->wordpress_version = $this->detectVersion($monitor, $html, $theme !== null);
             $monitor->wordpress_theme_checked_at = now();
             $monitor->save();
@@ -88,14 +93,22 @@ class SyncWordpressThemesAction
         return $feed !== null ? $this->versionParser->fromFeed($feed) : null;
     }
 
-    private function withStylesheetName(Monitor $monitor, WordpressTheme $theme): WordpressTheme
+    private function withStylesheetDetails(Monitor $monitor, WordpressTheme $theme): WordpressTheme
     {
         $stylesheetUrl = $this->resolveUrl($monitor->url, $theme->stylesheetUrl)
             ?? rtrim($monitor->url, '/').'/wp-content/themes/'.$theme->slug.'/style.css';
 
         $css = $this->fetch($monitor, $stylesheetUrl);
 
-        return $css !== null ? $theme->withName($this->parser->nameFromStylesheet($css)) : $theme;
+        if ($css === null) {
+            return $theme
+                ->withName($monitor->wordpress_theme)
+                ->withVersion($monitor->wordpress_theme_version);
+        }
+
+        return $theme
+            ->withName($this->parser->nameFromStylesheet($css))
+            ->withVersion($this->parser->versionFromStylesheet($css));
     }
 
     private function fetch(Monitor $monitor, string $url): ?string
