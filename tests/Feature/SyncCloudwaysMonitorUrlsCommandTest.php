@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Enums\MonitorStatus;
+use App\Models\Check;
 use App\Models\Monitor;
 use App\Models\StatusPage;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -494,5 +495,207 @@ class SyncCloudwaysMonitorUrlsCommandTest extends TestCase
             ->expectsOutputToContain('Access token Cloudways mancante');
 
         Http::assertNothingSent();
+    }
+
+    public function test_archives_missing_publimedia_app_and_keeps_checks(): void
+    {
+        $devisia = StatusPage::query()->where('is_default', true)->firstOrFail();
+        $publimedia = StatusPage::query()->create([
+            'name' => 'Publimedia',
+            'title' => 'Publimedia Status',
+            'slug' => 'publimedia',
+            'is_default' => false,
+        ]);
+
+        $missing = Monitor::query()->create([
+            'name' => 'Sito Rimosso',
+            'url' => 'https://rimosso.example.com',
+            'status' => MonitorStatus::Online,
+            'valid_status_codes' => [200],
+            'status_page_id' => $publimedia->id,
+            'published' => true,
+            'cloudways_server_id' => '100',
+            'cloudways_app_id' => '200',
+        ]);
+
+        $kept = Monitor::query()->create([
+            'name' => 'Sito Attivo',
+            'url' => 'https://attivo.example.com',
+            'status' => MonitorStatus::Online,
+            'valid_status_codes' => [200],
+            'status_page_id' => $publimedia->id,
+            'published' => true,
+            'cloudways_server_id' => '100',
+            'cloudways_app_id' => '201',
+        ]);
+
+        $unlinked = Monitor::query()->create([
+            'name' => 'Sito Senza Cloudways',
+            'url' => 'https://manuale.example.com',
+            'status' => MonitorStatus::Online,
+            'valid_status_codes' => [200],
+            'status_page_id' => $publimedia->id,
+            'published' => true,
+        ]);
+
+        $devisiaMonitor = Monitor::query()->create([
+            'name' => 'Sito Devisia',
+            'url' => 'https://devisia.example.com',
+            'status' => MonitorStatus::Online,
+            'valid_status_codes' => [200],
+            'status_page_id' => $devisia->id,
+            'published' => true,
+            'cloudways_server_id' => '50',
+            'cloudways_app_id' => '90',
+        ]);
+
+        $check = Check::query()->create([
+            'monitor_id' => $missing->id,
+            'success' => true,
+            'http_code' => 200,
+            'response_time_ms' => 80,
+            'checked_at' => now()->subMinute(),
+        ]);
+
+        Http::fake([
+            'https://api.cloudways.com/api/v2/server' => Http::response([
+                'servers' => [
+                    [
+                        'id' => '100',
+                        'label' => 'Publimedia01',
+                        'apps' => [
+                            [
+                                'id' => '201',
+                                'label' => 'Sito Attivo',
+                                'cname' => 'attivo.example.com',
+                            ],
+                        ],
+                    ],
+                    [
+                        'id' => '50',
+                        'label' => 'Devisia',
+                        'apps' => [],
+                    ],
+                ],
+            ]),
+        ]);
+
+        $this->artisan('cloudways:sync-monitor-urls')
+            ->assertSuccessful()
+            ->expectsOutputToContain('archiviati: 1');
+
+        $this->assertSoftDeleted('monitors', ['id' => $missing->id]);
+        $this->assertDatabaseHas('checks', ['id' => $check->id, 'monitor_id' => $missing->id]);
+        $this->assertNull($kept->fresh()->deleted_at);
+        $this->assertNull($unlinked->fresh()->deleted_at);
+        $this->assertNull($devisiaMonitor->fresh()->deleted_at);
+        $this->assertDatabaseHas('monitors', [
+            'id' => $devisiaMonitor->id,
+            'cloudways_app_id' => '90',
+            'deleted_at' => null,
+        ]);
+    }
+
+    public function test_does_not_archive_when_cloudways_api_fails(): void
+    {
+        $publimedia = StatusPage::query()->create([
+            'name' => 'Publimedia',
+            'title' => 'Publimedia Status',
+            'slug' => 'publimedia',
+            'is_default' => false,
+        ]);
+
+        $monitor = Monitor::query()->create([
+            'name' => 'Sito Publimedia',
+            'url' => 'https://www.example.com',
+            'status' => MonitorStatus::Online,
+            'valid_status_codes' => [200],
+            'status_page_id' => $publimedia->id,
+            'published' => true,
+            'cloudways_server_id' => '100',
+            'cloudways_app_id' => '200',
+        ]);
+
+        Http::fake([
+            'https://api.cloudways.com/api/v2/server' => Http::response(['error' => 'unavailable'], 500),
+        ]);
+
+        $this->artisan('cloudways:sync-monitor-urls')
+            ->assertFailed();
+
+        $this->assertNull($monitor->fresh()->deleted_at);
+        $this->assertDatabaseHas('monitors', [
+            'id' => $monitor->id,
+            'cloudways_app_id' => '200',
+            'deleted_at' => null,
+        ]);
+    }
+
+    public function test_restores_publimedia_monitor_when_app_returns(): void
+    {
+        $publimedia = StatusPage::query()->create([
+            'name' => 'Publimedia',
+            'title' => 'Publimedia Status',
+            'slug' => 'publimedia',
+            'is_default' => false,
+        ]);
+
+        $monitor = Monitor::query()->create([
+            'name' => 'Sito Publimedia',
+            'url' => 'https://www.example.com',
+            'status' => MonitorStatus::Online,
+            'valid_status_codes' => [200],
+            'status_page_id' => $publimedia->id,
+            'published' => true,
+            'cloudways_server_id' => '100',
+            'cloudways_app_id' => '200',
+        ]);
+
+        Http::fake([
+            'https://api.cloudways.com/api/v2/server' => Http::sequence()
+                ->push([
+                    'servers' => [
+                        [
+                            'id' => '100',
+                            'label' => 'Publimedia01',
+                            'apps' => [],
+                        ],
+                    ],
+                ])
+                ->push([
+                    'servers' => [
+                        [
+                            'id' => '100',
+                            'label' => 'Publimedia01',
+                            'apps' => [
+                                [
+                                    'id' => '200',
+                                    'label' => 'Sito Publimedia',
+                                    'cname' => 'www.example.com',
+                                ],
+                            ],
+                        ],
+                    ],
+                ]),
+        ]);
+
+        $this->artisan('cloudways:sync-monitor-urls')
+            ->assertSuccessful()
+            ->expectsOutputToContain('archiviati: 1');
+
+        $this->assertSoftDeleted('monitors', ['id' => $monitor->id]);
+
+        $this->artisan('cloudways:sync-monitor-urls')
+            ->assertSuccessful()
+            ->expectsOutputToContain('creati: 0, collegati: 0, rimossi: 0, archiviati: 0');
+
+        $this->assertDatabaseHas('monitors', [
+            'id' => $monitor->id,
+            'cloudways_server_id' => '100',
+            'cloudways_app_id' => '200',
+            'deleted_at' => null,
+        ]);
+        $this->assertSame(1, Monitor::withTrashed()->count());
+        $this->assertFalse($monitor->fresh()->trashed());
     }
 }

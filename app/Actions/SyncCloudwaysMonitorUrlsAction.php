@@ -28,7 +28,7 @@ class SyncCloudwaysMonitorUrlsAction
     ) {}
 
     /**
-     * @return array{updated: int, unchanged: int, missing: int, failed: int, created: int, linked: int, removed: int}
+     * @return array{updated: int, unchanged: int, missing: int, failed: int, created: int, linked: int, removed: int, archived: int}
      */
     public function handle(?string $accessToken = null): array
     {
@@ -45,6 +45,7 @@ class SyncCloudwaysMonitorUrlsAction
             'created' => 0,
             'linked' => 0,
             'removed' => 0,
+            'archived' => 0,
         ];
 
         $publimediaPage = StatusPage::query()
@@ -117,6 +118,11 @@ class SyncCloudwaysMonitorUrlsAction
 
         if ($monitors->isNotEmpty()) {
             $result['removed'] += $this->removeReplacedTemporaryUrls($index);
+        }
+
+        if ($publimediaPage !== null) {
+            $result['archived'] = $this->archiveMissingPublimediaMonitors($index, $publimediaPage);
+            $this->restoreReturnedPublimediaMonitors($index, $publimediaPage);
         }
 
         if ($publimediaPage !== null) {
@@ -231,7 +237,7 @@ class SyncCloudwaysMonitorUrlsAction
             'url' => $keeper->url,
         ]);
 
-        $stale->delete();
+        $stale->forceDelete();
     }
 
     private function monitorWithUrl(string $url, ?int $exceptId = null): ?Monitor
@@ -311,6 +317,67 @@ class SyncCloudwaysMonitorUrlsAction
         }
 
         return StatusPage::query()->find((int) $statusPageId);
+    }
+
+    /**
+     * @param  array<string, array<string, mixed>>  $index
+     */
+    private function archiveMissingPublimediaMonitors(array $index, StatusPage $publimediaPage): int
+    {
+        $archived = 0;
+
+        $monitors = Monitor::query()
+            ->where('status_page_id', $publimediaPage->id)
+            ->whereNotNull('cloudways_server_id')
+            ->whereNotNull('cloudways_app_id')
+            ->get()
+            ->filter(fn (Monitor $monitor): bool => filled($monitor->cloudways_server_id) && filled($monitor->cloudways_app_id));
+
+        foreach ($monitors as $monitor) {
+            $key = $monitor->cloudways_server_id.':'.$monitor->cloudways_app_id;
+            if (isset($index[$key]) && is_array($index[$key])) {
+                continue;
+            }
+
+            $monitor->delete();
+            $archived++;
+
+            Log::info('Monitor Publimedia archiviato: app Cloudways non più presente', [
+                'monitor_id' => $monitor->id,
+                'cloudways_server_id' => $monitor->cloudways_server_id,
+                'cloudways_app_id' => $monitor->cloudways_app_id,
+            ]);
+        }
+
+        return $archived;
+    }
+
+    /**
+     * @param  array<string, array<string, mixed>>  $index
+     */
+    private function restoreReturnedPublimediaMonitors(array $index, StatusPage $publimediaPage): void
+    {
+        $monitors = Monitor::onlyTrashed()
+            ->where('status_page_id', $publimediaPage->id)
+            ->whereNotNull('cloudways_server_id')
+            ->whereNotNull('cloudways_app_id')
+            ->get()
+            ->filter(fn (Monitor $monitor): bool => filled($monitor->cloudways_server_id) && filled($monitor->cloudways_app_id));
+
+        foreach ($monitors as $monitor) {
+            $key = $monitor->cloudways_server_id.':'.$monitor->cloudways_app_id;
+            if (! isset($index[$key]) || ! is_array($index[$key])) {
+                continue;
+            }
+
+            $monitor->restore();
+
+            Log::info('Monitor Publimedia ripristinato: app Cloudways di nuovo presente', [
+                'monitor_id' => $monitor->id,
+                'cloudways_server_id' => $monitor->cloudways_server_id,
+                'cloudways_app_id' => $monitor->cloudways_app_id,
+            ]);
+        }
     }
 
     /**

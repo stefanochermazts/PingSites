@@ -7,7 +7,7 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Monitor::query()
+        Monitor::withoutGlobalScopes()
             ->where(function ($query) {
                 $query->whereNull('valid_status_codes')
                     ->orWhereJsonLength('valid_status_codes', 0);
